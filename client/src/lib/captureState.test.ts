@@ -1,0 +1,482 @@
+import { describe, expect, test } from "vitest";
+import { ApiException, NetworkError } from "../api/errors";
+import type { ConfirmResult, MealSession } from "../api/meals";
+import { CalculationChanged, CaptureState, type CaptureStore, type InputDraft, type MealApi } from "./captureState";
+import * as captureText from "./captureText";
+
+const today = "2026-11-03";
+
+function session(id: string, messages: string[], changes: Partial<MealSession> = {}): MealSession {
+  return {
+    id,
+    status: "ReadyForConfirmation",
+    mealDate: today,
+    messages,
+    previewToken: `token-${id}-${String(messages.length)}`,
+    canConfirm: true,
+    clarificationQuestions: [],
+    issues: [],
+    dishes: [dish("гречка"), dish("огурец")],
+    purpose: "Diary",
+    ...changes,
+  };
+}
+
+function dish(name: string): MealSession["dishes"][number] {
+  return {
+    name,
+    finalWeightInGrams: 100,
+    finalWeightQuality: "Exact",
+    totalNutrition: null,
+    totalNutritionQuality: null,
+    nutritionPer100Grams: null,
+    nutritionPer100GramsQuality: null,
+    ingredients: [],
+    portions: [],
+  };
+}
+
+function problem(status: number, code: string): ApiException {
+  return new ApiException(status, code, null, null, {}, null);
+}
+
+// the server of the test: calculations by id, every call recorded
+class FakeMeals implements MealApi {
+  readonly sessions = new Map<string, MealSession>();
+  readonly keys: string[] = [];
+  readonly calls: string[] = [];
+  failure: Error | null = null;
+  confirmOutcome: "Confirmed" | "StalePreview" = "Confirmed";
+  private next = 1;
+
+  find = (id: string) => Promise.resolve(this.sessions.get(id) ?? null);
+
+  create = (message: string, mealDate: string, purpose: "Diary" | "CreateDish", key: string) =>
+    this.respond(`create ${message}`, key, () => this.save(session(`s${String(this.next++)}`, [message], { mealDate, purpose })));
+
+  addMessage = (id: string, message: string, key: string) =>
+    this.respond(`message ${message}`, key, () => {
+      const current = this.require(id);
+      return this.save({ ...current, messages: [...current.messages, message], previewToken: `${current.previewToken}+` });
+    });
+
+  setDishWeight = (current: MealSession, index: number, grams: number) =>
+    this.respond(`weight ${String(index)} ${String(grams)}`, null, () => this.save({ ...this.require(current.id), previewToken: "changed" }));
+
+  removeDish = (current: MealSession, index: number) =>
+    this.respond(`remove ${String(index)}`, null, () => {
+      const stored = this.require(current.id);
+      return this.save({ ...stored, dishes: stored.dishes.filter((_, at) => at !== index), previewToken: "removed" });
+    });
+
+  estimateMissing = (id: string) => this.respond("estimate", null, () => this.require(id));
+
+  confirm = (current: MealSession) =>
+    this.respond("confirm", null, (): ConfirmResult => {
+      const stored = this.require(current.id);
+      if (this.confirmOutcome === "StalePreview") {
+        return { outcome: "StalePreview", message: null, session: { ...stored, previewToken: "fresh" }, entries: [] };
+      }
+      const confirmed = this.save({ ...stored, status: "Confirmed" });
+      return { outcome: "Confirmed", message: null, session: confirmed, entries: [] };
+    });
+
+  private respond<T>(call: string, key: string | null, answer: () => T): Promise<T> {
+    this.calls.push(call);
+    if (key !== null) this.keys.push(key);
+    if (this.failure !== null) {
+      const failure = this.failure;
+      this.failure = null;
+      return Promise.reject(failure);
+    }
+    return Promise.resolve(answer());
+  }
+
+  private require(id: string): MealSession {
+    const found = this.sessions.get(id);
+    if (found === undefined) throw problem(404, "meal_session_not_found");
+    return found;
+  }
+
+  private save(value: MealSession): MealSession {
+    this.sessions.set(value.id, value);
+    return value;
+  }
+}
+
+// local storage of the test; a broken one throws like a browser with blocked or full storage
+class MemoryStore implements CaptureStore {
+  sessionId: string | null = null;
+  draft: string | null = null;
+  broken = false;
+
+  readSessionId = () => this.sessionId;
+  writeSessionId = (id: string | null) => {
+    this.sessionId = id;
+  };
+  readDraft = (): InputDraft | null => (this.draft === null ? null : (JSON.parse(this.draft) as InputDraft));
+  writeDraft = (draft: InputDraft | null) => {
+    if (this.broken) throw new DOMException("full", "QuotaExceededError");
+    this.draft = draft === null ? null : JSON.stringify(draft);
+  };
+}
+
+let keyNumber = 0;
+
+async function start(meals = new FakeMeals(), store = new MemoryStore()) {
+  const capture = new CaptureState(meals, store, () => today, () => `key-${String(++keyNumber)}`);
+  await capture.load();
+  return { capture, meals, store };
+}
+
+describe("CaptureState", () => {
+  test("typed text is saved at once and comes back after a restart", async () => {
+    const { capture, meals, store } = await start();
+
+    capture.setText("гречка 150 г");
+
+    expect(capture.saveStatus).toBe(captureText.saved);
+    const { capture: restarted } = await start(meals, store);
+    expect(restarted.text).toBe("гречка 150 г");
+    expect(restarted.saveStatus).toBe(captureText.saved);
+  });
+
+  test("a new description takes the diary day, typed text keeps its own", async () => {
+    const { capture } = await start();
+
+    capture.open("2026-11-01");
+    expect(capture.date).toBe("2026-11-01");
+
+    capture.setText("чай");
+    capture.open("2026-11-02");
+    expect(capture.date).toBe("2026-11-01");
+  });
+
+  test("the parsed description becomes the calculation and leaves the saved input", async () => {
+    const { capture, meals, store } = await start();
+    capture.open("2026-11-02");
+    capture.setText("  гречка 150 г ");
+    const progress: string[] = [];
+
+    await capture.submit(text => progress.push(text));
+
+    expect(progress).toEqual(["Разбираю описание…"]);
+    expect(meals.calls).toEqual(["create гречка 150 г"]);
+    expect(capture.session?.mealDate).toBe("2026-11-02");
+    expect(capture.text).toBe("");
+    expect(store.draft).toBeNull();
+    expect(store.sessionId).toBe(capture.session?.id);
+
+    // the calculation is resumed after a restart from the server
+    const { capture: restarted } = await start(meals, store);
+    expect(restarted.session?.id).toBe(capture.session?.id);
+  });
+
+  test("an empty description is refused before any request", async () => {
+    const { capture, meals } = await start();
+    capture.setText("   ");
+
+    await expect(capture.submit()).rejects.toThrow("Введите описание еды или уточнение.");
+    expect(meals.calls).toEqual([]);
+  });
+
+  test("a clarification goes to the same calculation", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    const id = capture.session?.id;
+    capture.setText("гречки было 150 г");
+    const progress: string[] = [];
+
+    await capture.submit(text => progress.push(text));
+
+    expect(progress).toEqual(["Добавляю уточнение…"]);
+    expect(capture.session?.id).toBe(id);
+    expect(capture.session?.messages).toEqual(["гречка", "гречки было 150 г"]);
+    expect(meals.calls).toEqual(["create гречка", "message гречки было 150 г"]);
+  });
+
+  test("a retry after a dropped connection sends the same key, the next description a new one", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    meals.failure = new NetworkError();
+
+    await expect(capture.submit()).rejects.toThrow("Нет подключения к интернету. Набранный текст сохранён.");
+    expect(capture.text).toBe("гречка");
+    await capture.submit();
+    capture.setText("чай");
+    await capture.submit();
+
+    expect(meals.keys[0]).toBe(meals.keys[1]);
+    expect(meals.keys[2]).not.toBe(meals.keys[1]);
+  });
+
+  test("words typed while the description is on its way stay in the field", async () => {
+    const { capture, store } = await start();
+    capture.setText("гречка");
+
+    const sending = capture.submit();
+    capture.setText("гречка, ещё чай");
+    await sending;
+
+    expect(capture.session?.messages).toEqual(["гречка"]);
+    expect(capture.text).toBe("гречка, ещё чай");
+    expect(store.readDraft()).toMatchObject({ text: "гречка, ещё чай", sessionId: capture.session?.id });
+  });
+
+  test("a repeated clarification answered with a calculation written elsewhere leaves the screen", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    const written = capture.session;
+    if (written === null) throw new Error("No calculation.");
+    meals.addMessage = () => Promise.resolve({ ...written, status: "Confirmed" });
+    capture.setText("ещё чай");
+
+    await expect(capture.submit()).rejects.toThrow(captureText.sessionConfirmed);
+
+    expect(capture.session).toBeNull();
+    expect(store.sessionId).toBeNull();
+    expect(capture.text).toBe("ещё чай");
+  });
+
+  test("confirmation waits for a decision about saved text of another record", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    meals.sessions.set("open", session("open", ["гречка"]));
+    store.sessionId = "open";
+    store.draft = JSON.stringify({ text: "ещё чай", mealDate: today, purpose: "Diary", sessionId: "other" });
+    const { capture } = await start(meals, store);
+
+    await expect(capture.confirm()).rejects.toThrow(captureText.blocked);
+
+    expect(meals.calls).toEqual([]);
+    expect(store.readDraft()?.text).toBe("ещё чай");
+  });
+
+  test("an unavailable recognition service keeps the text and says what to do", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    meals.failure = problem(502, "ai_unavailable");
+
+    await expect(capture.submit()).rejects.toThrow(/^Сервис распознавания сейчас не отвечает/);
+    expect(capture.session).toBeNull();
+    expect(store.readDraft()?.text).toBe("гречка");
+  });
+
+  test("a failed save is shown and stops the description until it is repeated", async () => {
+    const { capture, meals, store } = await start();
+    store.broken = true;
+
+    capture.setText("гречка");
+
+    expect(capture.saveFailed).toBe(true);
+    expect(capture.saveStatus).toBe(captureText.saveFailed);
+    await expect(capture.submit()).rejects.toThrow("Не удалось сохранить набранный текст.");
+    expect(meals.calls).toEqual([]);
+    store.broken = false;
+    capture.retrySave();
+    expect(capture.saveStatus).toBe(captureText.saved);
+  });
+
+  test("confirmation writes the diary once and forgets the calculation", async () => {
+    const { capture, meals, store } = await start();
+    capture.open("2026-11-02");
+    capture.setText("гречка");
+    await capture.submit();
+
+    const result = await capture.confirm();
+
+    expect(result.session.status).toBe("Confirmed");
+    expect(capture.session).toBeNull();
+    expect(capture.date).toBe("2026-11-02");
+    expect(store.sessionId).toBeNull();
+    expect(meals.calls.filter(call => call === "confirm")).toHaveLength(1);
+  });
+
+  test("a changed calculation is shown again instead of being written", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    meals.confirmOutcome = "StalePreview";
+
+    const result = await capture.confirm();
+
+    expect(result.outcome).toBe("StalePreview");
+    expect(capture.session?.previewToken).toBe("fresh");
+  });
+
+  test("a calculation written on another device leaves the screen, the typed text stays", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    capture.setText("ещё чай");
+    meals.failure = problem(409, "meal_session_confirmed");
+
+    await expect(capture.submit()).rejects.toThrow(captureText.sessionConfirmed);
+
+    expect(capture.session).toBeNull();
+    expect(capture.text).toBe("ещё чай");
+    expect(store.sessionId).toBeNull();
+    expect(store.readDraft()?.sessionId).toBeNull();
+  });
+
+  test("a calculation changed elsewhere is reloaded and the change is not repeated", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    const id = capture.session?.id ?? "";
+    const stored = meals.sessions.get(id);
+    if (stored !== undefined) meals.sessions.set(id, { ...stored, previewToken: "other device" });
+    meals.failure = problem(412, "meal_session_changed");
+
+    const failure = capture.setDishWeight(0, 200);
+
+    await expect(failure).rejects.toBeInstanceOf(CalculationChanged);
+    await expect(failure).rejects.toThrow("Расчёт уже изменился.");
+    expect(capture.session?.previewToken).toBe("other device");
+  });
+
+  test("a weight and a removed line come back as the new calculation", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+
+    await capture.setDishWeight(1, 80);
+    await capture.removeDish(0);
+
+    expect(meals.calls).toEqual(["create гречка", "weight 1 80", "remove 0"]);
+    expect(capture.session?.dishes.map(line => line.name)).toEqual(["огурец"]);
+  });
+
+  test("removing the last line starts afresh without a request", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    await capture.removeDish(0);
+
+    await capture.removeDish(0);
+
+    expect(meals.calls).toEqual(["create гречка", "remove 0"]);
+    expect(capture.session).toBeNull();
+    expect(store.sessionId).toBeNull();
+  });
+
+  test("estimation without a configured service says what else to do", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    meals.failure = problem(503, "ai_not_configured");
+
+    await expect(capture.estimateMissing()).rejects.toThrow(/^Подбор КБЖУ сейчас недоступен/);
+    expect(capture.session).not.toBeNull();
+  });
+
+  test("restart drops the calculation and the text without touching the diary", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    capture.setText("уточнение");
+
+    capture.restart();
+
+    expect(capture.session).toBeNull();
+    expect(capture.text).toBe("");
+    expect(store.draft).toBeNull();
+    expect(store.sessionId).toBeNull();
+    expect(meals.calls).toEqual(["create гречка"]);
+  });
+
+  test("a confirmed calculation is not resumed after a restart", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    meals.sessions.set("old", session("old", ["гречка"], { status: "Confirmed" }));
+    store.sessionId = "old";
+
+    const { capture } = await start(meals, store);
+
+    expect(capture.session).toBeNull();
+    expect(store.sessionId).toBeNull();
+  });
+
+  test("text of a finished calculation waits for a choice and opens as a new description", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    meals.sessions.set("old", session("old", ["гречка"], { status: "Confirmed" }));
+    store.draft = JSON.stringify({ text: "ещё чай", mealDate: "2026-11-01", purpose: "Diary", sessionId: "old" });
+
+    const { capture } = await start(meals, store);
+    expect(capture.blocked).toBe(true);
+    capture.setText("ignored");
+    expect(capture.text).toBe("");
+    await expect(capture.submit()).rejects.toThrow(captureText.blocked);
+
+    const asked: string[] = [];
+    await capture.restoreDraft(title => {
+      asked.push(title);
+      return Promise.resolve(true);
+    });
+
+    expect(asked).toEqual(["Открыть как новое описание?"]);
+    expect(capture.blocked).toBe(false);
+    expect(capture.text).toBe("ещё чай");
+    expect(capture.date).toBe("2026-11-01");
+    expect(capture.session).toBeNull();
+    expect(store.readDraft()?.sessionId).toBeNull();
+  });
+
+  test("text already sent to the calculation is reported as a copy", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    meals.sessions.set("open", session("open", ["гречка"]));
+    store.sessionId = "open";
+    store.draft = JSON.stringify({ text: "гречка", mealDate: today, purpose: "Diary", sessionId: "open" });
+
+    const { capture } = await start(meals, store);
+
+    expect(capture.draftProblem).toBe(captureText.submittedTwice);
+    expect(capture.pendingDraft?.text).toBe("гречка");
+  });
+
+  test("discarded text is gone", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    store.draft = JSON.stringify({ text: "ещё чай", mealDate: today, purpose: "Diary", sessionId: "missing" });
+    const { capture } = await start(meals, store);
+
+    capture.discardDraft();
+
+    expect(capture.blocked).toBe(false);
+    expect(store.draft).toBeNull();
+    expect(capture.text).toBe("");
+  });
+
+  test("an unreadable saved input is reported and left as it is", async () => {
+    const store = new MemoryStore();
+    store.draft = "{not json";
+
+    const { capture } = await start(new FakeMeals(), store);
+
+    expect(capture.draftProblem).toBe(captureText.unreadableDraft);
+    expect(capture.pendingDraft).toBeNull();
+    expect(store.draft).toBe("{not json");
+  });
+
+  test("a failed load is kept for the screen and repeated by the next call", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    store.sessionId = "s";
+    const offline = new NetworkError();
+    let calls = 0;
+    meals.find = () => (++calls === 1 ? Promise.reject(offline) : Promise.resolve(null));
+    const capture = new CaptureState(meals, store, () => today);
+
+    await capture.load();
+    expect(capture.loadError).toBe(offline);
+    expect(capture.loaded).toBe(false);
+
+    await capture.load();
+    expect(capture.loadError).toBeNull();
+    expect(capture.loaded).toBe(true);
+  });
+});

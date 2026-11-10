@@ -1,0 +1,477 @@
+import { ApiException } from "../api/errors";
+import { IdempotentAction } from "../api/idempotency";
+import * as meals from "../api/meals";
+import type { ConfirmResult, MealSession } from "../api/meals";
+import { Emitter } from "../ui/emitter";
+import * as captureText from "./captureText";
+import type { Purpose } from "./captureText";
+import { today as currentDay } from "./dates";
+
+// typed text that has not reached a calculation yet, with the day and the calculation it was meant for
+export type InputDraft = { text: string; mealDate: string; purpose: Purpose; sessionId: string | null };
+
+export type MealApi = {
+  find: (id: string) => Promise<MealSession | null>;
+  create: (message: string, mealDate: string, purpose: Purpose, key: string) => Promise<MealSession>;
+  addMessage: (id: string, message: string, key: string) => Promise<MealSession>;
+  setDishWeight: (session: MealSession, index: number, grams: number) => Promise<MealSession>;
+  removeDish: (session: MealSession, index: number) => Promise<MealSession>;
+  estimateMissing: (id: string) => Promise<MealSession>;
+  confirm: (session: MealSession) => Promise<ConfirmResult>;
+};
+
+// where the device keeps the typed text and the calculation that is not written down yet
+export type CaptureStore = {
+  readSessionId: () => string | null;
+  writeSessionId: (id: string | null) => void;
+  // throws when the saved text cannot be read; it is left as it is until the user decides
+  readDraft: () => InputDraft | null;
+  writeDraft: (draft: InputDraft | null) => void;
+};
+
+export const serverMeals: MealApi = {
+  find: meals.findSession,
+  create: meals.createSession,
+  addMessage: meals.addMessage,
+  setDishWeight: meals.setDishWeight,
+  removeDish: meals.removeDish,
+  estimateMissing: meals.estimateMissing,
+  confirm: meals.confirmSession,
+};
+
+const draftKey = "nutriflow.input-draft";
+const sessionKey = "nutriflow.meal-session";
+
+export function browserStore(storage: () => Storage = () => localStorage): CaptureStore {
+  return {
+    readSessionId: () => {
+      try {
+        return storage().getItem(sessionKey);
+      } catch {
+        return null;
+      }
+    },
+    writeSessionId: id => {
+      // without it only resuming after a restart is lost; the calculation itself is on screen and on the server
+      try {
+        if (id === null) storage().removeItem(sessionKey);
+        else storage().setItem(sessionKey, id);
+      } catch {
+        // nothing to tell: the next calculation tries again
+      }
+    },
+    readDraft: () => {
+      const text = storage().getItem(draftKey);
+      if (text === null) return null;
+      const draft = JSON.parse(text) as unknown;
+      if (!isDraft(draft)) throw new Error("The saved input has an unknown shape.");
+      return draft;
+    },
+    writeDraft: draft => {
+      if (draft === null) storage().removeItem(draftKey);
+      else storage().setItem(draftKey, JSON.stringify(draft));
+    },
+  };
+}
+
+function isDraft(value: unknown): value is InputDraft {
+  if (typeof value !== "object" || value === null) return false;
+  const draft = value as Record<string, unknown>;
+  return (
+    typeof draft.text === "string" &&
+    typeof draft.mealDate === "string" &&
+    (draft.purpose === "Diary" || draft.purpose === "CreateDish") &&
+    (draft.sessionId === null || typeof draft.sessionId === "string")
+  );
+}
+
+// the calculation on screen is outdated or gone; the state already shows what is current, the form that started
+// the change closes behind the dialog
+export class CalculationChanged extends Error {
+  override readonly name = "CalculationChanged";
+}
+
+// the food input: the calculation that is not written down yet and the typed text, kept on the device after every
+// change. it outlives the input screen, so leaving the section keeps both (CaptureState of the blazor client)
+export class CaptureState extends Emitter {
+  session: MealSession | null = null;
+  purpose: Purpose = "Diary";
+  date: string;
+  text = "";
+  // saved text of another calculation, or text that could not be read: it waits for an explicit choice
+  pendingDraft: InputDraft | null = null;
+  draftProblem: string | null = null;
+  saveStatus = "";
+  saveFailed = false;
+  loaded = false;
+  loadError: unknown = null;
+  private loading: Promise<void> | null = null;
+  // the key of a description or a clarification lives until the server has it, also across leaving the screen
+  private readonly submitAction: IdempotentAction;
+
+  constructor(
+    private readonly api: MealApi = serverMeals,
+    private readonly store: CaptureStore = browserStore(),
+    private readonly today: () => string = currentDay,
+    newKey?: () => string,
+  ) {
+    super();
+    this.date = today();
+    this.submitAction = new IdempotentAction(newKey);
+  }
+
+  get blocked(): boolean {
+    return this.pendingDraft !== null || this.draftProblem !== null;
+  }
+
+  // once; a failed load is repeated by the next call, and its error stays in loadError for the screen
+  load(): Promise<void> {
+    this.loading ??= this.loadSaved().catch((error: unknown) => {
+      this.loading = null;
+      this.loadError = error;
+      this.emit();
+    });
+    return this.loading;
+  }
+
+  private async loadSaved(): Promise<void> {
+    this.loadError = null;
+    this.session = null;
+    this.text = "";
+    this.purpose = "Diary";
+    this.date = this.today();
+    const id = this.store.readSessionId();
+    if (id !== null) {
+      const session = await this.api.find(id);
+      if (session !== null && session.status !== "Confirmed") this.useSession(session);
+      else this.store.writeSessionId(null);
+    }
+
+    this.readDraft();
+    this.loaded = true;
+    this.emit();
+  }
+
+  private readDraft(): void {
+    this.pendingDraft = null;
+    this.draftProblem = null;
+    this.saveFailed = false;
+    this.saveStatus = "";
+    let draft: InputDraft | null;
+    try {
+      draft = this.store.readDraft();
+    } catch {
+      this.draftProblem = captureText.unreadableDraft;
+      return;
+    }
+
+    if (draft === null) return;
+    const session = this.session;
+    const matching =
+      draft.sessionId === (session?.id ?? null) &&
+      (session === null || (draft.mealDate === session.mealDate && draft.purpose === this.purpose));
+    const alreadySubmitted = session !== null && captureText.matchesLastSubmitted(draft.text, session.messages);
+    if (!matching || alreadySubmitted) {
+      this.pendingDraft = draft;
+      if (alreadySubmitted) this.draftProblem = captureText.submittedTwice;
+      return;
+    }
+
+    this.text = draft.text;
+    if (session === null) {
+      this.date = draft.mealDate;
+      this.purpose = draft.purpose;
+    }
+
+    this.saveStatus = captureText.saved;
+  }
+
+  // the input opened from the diary: a new description goes to the shown day, typed text keeps its own day
+  open(diaryDate: string): void {
+    if (this.session === null && !this.blocked && this.text.trim() === "" && this.date !== diaryDate) {
+      this.date = diaryDate;
+      this.emit();
+    }
+  }
+
+  setPurpose(purpose: Purpose): void {
+    if (this.session !== null || this.blocked || this.purpose === purpose) return;
+    this.purpose = purpose;
+    this.persist();
+  }
+
+  // every change is written at once: local storage is synchronous, so there is no pause to lose words in
+  setText(text: string): void {
+    if (this.blocked) return;
+    this.text = text;
+    this.persist();
+  }
+
+  retrySave(): void {
+    if (this.blocked) return;
+    this.persist();
+    this.requireSaved();
+  }
+
+  private persist(): void {
+    const empty = this.text.trim() === "";
+    try {
+      // an empty input is no saved text at all, its day and purpose are kept only with text
+      this.store.writeDraft(empty ? null : this.capture());
+      this.saveFailed = false;
+      this.saveStatus = empty ? "" : captureText.saved;
+    } catch {
+      this.saveFailed = true;
+      this.saveStatus = captureText.saveFailed;
+    }
+
+    this.emit();
+  }
+
+  private capture(): InputDraft {
+    return { text: this.text, mealDate: this.session?.mealDate ?? this.date, purpose: this.purpose, sessionId: this.session?.id ?? null };
+  }
+
+  // a failed save stops the action that needs the saved text
+  requireSaved(): void {
+    if (this.saveFailed) throw new Error("Не удалось сохранить набранный текст. Нажмите «Повторить сохранение».");
+  }
+
+  // the description or a clarification goes to the recognition service; the text stays saved until a calculation has it
+  async submit(showProgress?: (text: string) => void): Promise<void> {
+    this.requireUnblocked();
+    this.requireSaved();
+    const message = this.text.trim();
+    if (message.length === 0) throw new Error("Введите описание еды или уточнение.");
+
+    const current = this.session;
+    showProgress?.(current === null ? "Разбираю описание…" : "Добавляю уточнение…");
+    let next: MealSession;
+    try {
+      if (current === null) {
+        const { date, purpose } = this;
+        next = await this.submitAction.run({ message, date, purpose }, key => this.api.create(message, date, purpose, key));
+      } else {
+        next = await this.submitAction.run({ session: current.id, message }, key => this.api.addMessage(current.id, message, key));
+      }
+    } catch (error) {
+      if (current !== null && isGone(error)) throw this.drop(error);
+      throw captureText.aiFailure(error);
+    }
+
+    // a repeated key returns the calculation as it is now, which may have been written on another device meanwhile
+    if (next.status === "Confirmed") throw this.drop(captureText.sessionConfirmed);
+
+    this.store.writeSessionId(next.id);
+    this.useSession(next);
+    // an on-screen keyboard can type while the request runs: words the server has not seen stay in the field
+    if (this.text.trim() === message) this.clearSubmittedInput();
+    else this.persist();
+    this.emit();
+  }
+
+  async refresh(): Promise<void> {
+    const session = this.requireSession();
+    const found = await this.api.find(session.id);
+    if (found === null || found.status === "Confirmed") {
+      throw this.drop(found === null ? captureText.sessionMissing : captureText.sessionConfirmed);
+    }
+
+    this.useSession(found);
+    this.emit();
+  }
+
+  setDishWeight(index: number, grams: number): Promise<void> {
+    return this.change(session => this.api.setDishWeight(session, index, grams));
+  }
+
+  // without the last food there is nothing left to write down
+  async removeDish(index: number): Promise<void> {
+    if (this.requireSession().dishes.length === 1) {
+      this.restart();
+      return;
+    }
+
+    await this.change(session => this.api.removeDish(session, index));
+  }
+
+  async estimateMissing(): Promise<void> {
+    try {
+      await this.change(session => this.api.estimateMissing(session.id));
+    } catch (error) {
+      if (error instanceof CalculationChanged) throw error;
+      throw captureText.aiFailure(error);
+    }
+  }
+
+  private async change(apply: (session: MealSession) => Promise<MealSession>): Promise<void> {
+    const session = this.requireSession();
+    let changed: MealSession;
+    try {
+      changed = await apply(session);
+    } catch (error) {
+      if (isGone(error)) throw this.drop(error);
+      if (error instanceof ApiException && (error.code === "meal_session_changed" || error.code === "dish_not_found")) {
+        await this.refresh();
+        throw new CalculationChanged(
+          error.code === "dish_not_found"
+            ? "Этой строки в расчёте уже нет. Расчёт обновлён."
+            : "Расчёт уже изменился. Посмотрите его ещё раз и повторите правку.",
+        );
+      }
+      throw error;
+    }
+
+    this.useSession(changed);
+    this.emit();
+  }
+
+  // a written calculation leaves the screen with its saved text; any other outcome shows the calculation as it is now
+  async confirm(): Promise<ConfirmResult> {
+    // the written calculation takes its saved text with it, so saved text of another record needs a decision first
+    this.requireUnblocked();
+    const session = this.requireSession();
+    let result: ConfirmResult;
+    try {
+      result = await this.api.confirm(session);
+    } catch (error) {
+      if (isGone(error)) throw this.drop(error);
+      throw error;
+    }
+
+    if (result.session.status === "Confirmed") {
+      this.store.writeSessionId(null);
+      this.session = null;
+      this.date = result.session.mealDate;
+      this.purpose = "Diary";
+      this.clearSubmittedInput();
+    } else {
+      this.useSession(result.session);
+    }
+
+    this.emit();
+    return result;
+  }
+
+  // the calculation leaves the screen, the diary does not change
+  restart(): void {
+    this.requireUnblocked();
+    this.store.writeDraft(null);
+    this.store.writeSessionId(null);
+    this.session = null;
+    this.text = "";
+    this.saveFailed = false;
+    this.saveStatus = "";
+    this.emit();
+  }
+
+  // confirm(title, message, accept) asks the user; false keeps everything as it is
+  async restoreDraft(confirm: (title: string, message: string, accept: string) => Promise<boolean>): Promise<void> {
+    const draft = this.pendingDraft;
+    if (draft === null) throw new Error("Сохранённого текста уже нет.");
+    const previous = draft.sessionId === null ? null : await this.api.find(draft.sessionId);
+    const resumable = previous !== null && previous.status !== "Confirmed" ? previous : null;
+    if (
+      resumable !== null &&
+      captureText.matchesLastSubmitted(draft.text, resumable.messages) &&
+      !(await confirm("Вернуть уже отправленный текст?", "Это уточнение уже есть в расчёте. Восстановление позволит отправить его ещё раз.", "Вернуть"))
+    ) {
+      return;
+    }
+
+    if (
+      this.session !== null &&
+      this.session.id !== resumable?.id &&
+      !(await confirm("Восстановить текст?", "Текущий расчёт будет заменён на экране. Записи дневника не изменятся.", "Восстановить"))
+    ) {
+      return;
+    }
+
+    if (
+      draft.sessionId !== null &&
+      resumable === null &&
+      !(await confirm("Открыть как новое описание?", "Исходный расчёт завершён или недоступен. Текст не будет добавлен к другому расчёту.", "Открыть"))
+    ) {
+      return;
+    }
+
+    this.store.writeDraft({
+      text: draft.text,
+      mealDate: resumable?.mealDate ?? draft.mealDate,
+      purpose: resumable !== null ? captureText.purposeOf(resumable) : draft.purpose,
+      sessionId: resumable?.id ?? null,
+    });
+    this.session = resumable;
+    this.date = resumable?.mealDate ?? draft.mealDate;
+    this.purpose = resumable !== null ? captureText.purposeOf(resumable) : draft.purpose;
+    this.text = draft.text;
+    this.store.writeSessionId(resumable?.id ?? null);
+    this.pendingDraft = null;
+    this.draftProblem = null;
+    this.saveFailed = false;
+    this.saveStatus = captureText.saved;
+    this.emit();
+  }
+
+  discardDraft(): void {
+    this.store.writeDraft(null);
+    this.pendingDraft = null;
+    this.draftProblem = null;
+    this.saveFailed = false;
+    this.text = "";
+    this.saveStatus = "";
+    this.emit();
+  }
+
+  reloadDraft(): void {
+    this.readDraft();
+    this.emit();
+  }
+
+  private clearSubmittedInput(): void {
+    this.text = "";
+    this.pendingDraft = null;
+    this.draftProblem = null;
+    try {
+      this.store.writeDraft(null);
+      this.saveFailed = false;
+      this.saveStatus = "";
+    } catch {
+      this.draftProblem = "Расчёт сохранён, но не удалось убрать отправленный текст. Проверьте восстановление ввода.";
+    }
+  }
+
+  // the calculation was written on another device or is gone: the typed text stays as a new description
+  private drop(reason: unknown): CalculationChanged {
+    this.store.writeSessionId(null);
+    this.session = null;
+    if (this.text.trim() !== "") this.persist();
+    else this.emit();
+    const message =
+      typeof reason === "string"
+        ? reason
+        : reason instanceof ApiException && reason.code === "meal_session_confirmed"
+          ? captureText.sessionConfirmed
+          : captureText.sessionMissing;
+    return new CalculationChanged(message);
+  }
+
+  private useSession(session: MealSession): void {
+    this.session = session;
+    this.date = session.mealDate;
+    this.purpose = captureText.purposeOf(session);
+  }
+
+  private requireSession(): MealSession {
+    if (this.session === null) throw new Error(captureText.sessionMissing);
+    return this.session;
+  }
+
+  private requireUnblocked(): void {
+    if (this.blocked) throw new Error(captureText.blocked);
+  }
+}
+
+function isGone(error: unknown): boolean {
+  return error instanceof ApiException && (error.code === "meal_session_not_found" || error.code === "meal_session_confirmed");
+}
