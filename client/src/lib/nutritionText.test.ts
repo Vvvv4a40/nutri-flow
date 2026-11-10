@@ -5,6 +5,13 @@ import {
 } from "./nutritionText";
 
 describe("nutritionText", () => {
+  test("floating point noise does not change the rounded digits", () => {
+    // decimal arithmetic gives exactly 999.5 and 450.5, which round away from zero
+    expect(kilocalories(2000.1 - 1000.6)).toBe("1 000");
+    expect(kilocalories(150.1 + 150.2 + 150.2)).toBe("451");
+    expect(macroAmount(0.1 + 0.2 - 0.3)).toBe("0");
+  });
+
   test("numbers use Russian separators and rounding", () => {
     expect(kilocalories(1234.4)).toBe("1\u00a0234");
     expect(amount(12.345)).toBe("12,35");

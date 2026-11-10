@@ -15,9 +15,15 @@ const calorieFormat = new Intl.NumberFormat("ru-RU", {
   maximumFractionDigits: 0,
 });
 
+// binary floating point turns 2000.1 - 1000.6 into 999.4999999999999, where .net decimal gives 999.5; nine decimals
+// are far beyond anything shown, so rounding to them brings back the digits the user would see on exact arithmetic
+export function tidy(value: number): number {
+  return Number(value.toFixed(9));
+}
+
 function format(value: number, formatter: Intl.NumberFormat): string {
   // icu versions can use a narrow space; .net uses a no-break space and hides rounded negative zero
-  const text = formatter.format(value).replaceAll("\u202f", "\u00a0");
+  const text = formatter.format(tidy(value)).replaceAll("\u202f", "\u00a0");
   return text === "-0" ? "0" : text;
 }
 
