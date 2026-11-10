@@ -22,3 +22,6 @@ appsettings.Local.json
 /.private/
 /mobile/global.json
 *.tmp
+
+/client/node_modules/
+/client/dist/
