@@ -33,8 +33,7 @@ try {
         $_ -notmatch '^NutriFlow\.Api/(.*/)?(data|backups|label-photos)/' -and (
             $_ -match '\.(cs|csproj)$' -or
             $_ -match '/packages\.lock\.json$' -or
-            $_ -in @('NutriFlow.Api/appsettings.json', 'NutriFlow.Api/appsettings.Development.json', 'NutriFlow.Api/Properties/launchSettings.json') -or
-            $_ -match '^NutriFlow\.Api/wwwroot/.+\.(html|css|js|mjs|svg)$'
+            $_ -in @('NutriFlow.Api/appsettings.json', 'NutriFlow.Api/appsettings.Development.json', 'NutriFlow.Api/Properties/launchSettings.json')
         )
     })
 
@@ -149,8 +148,7 @@ try {
         }
     }
 
-    foreach ($relativePath in @('appsettings.json', 'appsettings.Development.json', 'wwwroot/index.html', 'wwwroot/favicon.svg', 'wwwroot/css/app.css',
-        'wwwroot/js/app.js', 'wwwroot/js/speech-capture.mjs')) {
+    foreach ($relativePath in @('appsettings.json', 'appsettings.Development.json')) {
         $publishedPath = Join-Path $publishRoot $relativePath
         $originalPath = Join-Path $apiRoot $relativePath
 
@@ -167,7 +165,7 @@ try {
         }
     }
 
-    Write-Host "Publish check passed: $($privatePaths.Count) synthetic private files excluded; public settings, assemblies and assets preserved."
+    Write-Host "Publish check passed: $($privatePaths.Count) synthetic private files excluded; public settings and assemblies preserved."
     $succeeded = $true
 }
 finally {

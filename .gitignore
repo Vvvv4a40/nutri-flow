@@ -16,11 +16,7 @@ appsettings.Local.json
 *.keystore
 *.jks
 *.p12
-*.mobileprovision
-*.provisionprofile
-*.ipa
 /.private/
-/mobile/global.json
 *.tmp
 
 /client/node_modules/

@@ -148,20 +148,18 @@ public sealed class ApiResponseCacheTests
         for (int attempt = 0; attempt < 12; attempt++)
         {
             using HttpResponseMessage allowed = await client.PostAsJsonAsync(
-                "/api/meal-drafts/parse", new ParseMealDraftRequest(DemoMessages));
-            Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+                "/api/meal-sessions", new CreateMealSessionRequest(DemoMessages, MealDate));
+            Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
             AssertNoStore(allowed);
         }
         using HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/meal-drafts/parse", new ParseMealDraftRequest(DemoMessages));
+            "/api/meal-sessions", new CreateMealSessionRequest(DemoMessages, MealDate));
 
         Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
         AssertNoStore(response);
     }
 
     [Theory]
-    [InlineData("/", 200)]
-    [InlineData("/js/app.js", 200)]
     [InlineData("/health/live", 200)]
     [InlineData("/health/ready", 200)]
     [InlineData("/openapi/v1.json", 200)]
@@ -176,21 +174,6 @@ public sealed class ApiResponseCacheTests
 
         Assert.Equal((HttpStatusCode)status, response.StatusCode);
         Assert.False(response.Headers.CacheControl is { Private: true, NoStore: true });
-    }
-
-    [Fact]
-    public async Task StaticFile_StillSupportsConditionalGet()
-    {
-        await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
-        using HttpResponseMessage original = await client.GetAsync("/js/app.js");
-        Assert.Equal(HttpStatusCode.OK, original.StatusCode);
-        using HttpRequestMessage request = new(HttpMethod.Get, "/js/app.js");
-        request.Headers.IfNoneMatch.Add(original.Headers.ETag!);
-        using HttpResponseMessage unchanged = await client.SendAsync(request);
-
-        Assert.Equal(HttpStatusCode.NotModified, unchanged.StatusCode);
-        Assert.False(unchanged.Headers.CacheControl?.Private ?? false);
     }
 
     private static HttpRequestMessage CreateUpdate(string path, string revision)

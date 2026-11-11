@@ -20,14 +20,9 @@
 **/*.key
 **/*.keystore
 **/*.jks
-**/*.mobileprovision
-**/*.provisionprofile
-NutriFlow.Console/
-NutriFlow.Tools/
 NutriFlow.Domain.Tests/
 NutriFlow.Infrastructure.Tests/
 NutriFlow.Api.Tests/
-mobile/
 docs/
 *.md
 NutriFlow.sln

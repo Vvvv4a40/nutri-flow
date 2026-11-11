@@ -118,7 +118,7 @@ public sealed class ExternalServiceFailureApiTests
     private static TheoryData<string, string> CreateCases(params string[] failures)
     {
         TheoryData<string, string> cases = new();
-        foreach (string operation in new[] { "create", "message", "parse", "label", "speech", "barcode" })
+        foreach (string operation in new[] { "create", "message", "label", "speech", "barcode" })
         {
             foreach (string failure in failures)
             {
@@ -156,7 +156,6 @@ public sealed class ExternalServiceFailureApiTests
         {
             "create" => "/api/meal-sessions",
             "message" => $"/api/meal-sessions/{sessionId}/messages",
-            "parse" => "/api/meal-drafts/parse",
             "label" => "/api/labels/analyze",
             "speech" => "/api/audio/transcribe",
             _ => throw new ArgumentOutOfRangeException(nameof(operation))

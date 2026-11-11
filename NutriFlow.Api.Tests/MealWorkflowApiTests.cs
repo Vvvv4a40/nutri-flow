@@ -25,42 +25,18 @@ public sealed class MealWorkflowApiTests
         new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task Root_ReturnsWebDashboard()
+    public async Task Responses_CarryTheSecurityHeaders()
     {
         await using TestApiFactory factory = new TestApiFactory();
         using HttpClient client = factory.CreateClient();
 
-        HttpResponseMessage response = await client.GetAsync("/");
-        string html = await response.Content.ReadAsStringAsync();
+        using HttpResponseMessage response = await client.GetAsync("/health/live");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains("NutriFlow", html, StringComparison.Ordinal);
-        Assert.Contains("id=\"voice-record-button\"", html, StringComparison.Ordinal);
-        Assert.Contains("id=\"voice-cancel-button\"", html, StringComparison.Ordinal);
-        Assert.Contains("id=\"voice-status\"", html, StringComparison.Ordinal);
-        Assert.Contains("src=\"/js/app.js\" type=\"module\"", html, StringComparison.Ordinal);
-        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
         Assert.Contains(
             "default-src 'self'",
             Assert.Single(response.Headers.GetValues("Content-Security-Policy")),
             StringComparison.Ordinal);
-        Assert.Equal(
-            "camera=(), geolocation=(), microphone=(self)",
-            Assert.Single(response.Headers.GetValues("Permissions-Policy")));
-    }
-
-    [Fact]
-    public async Task SpeechCaptureModule_IsServedAsJavaScriptWithSameOriginPolicy()
-    {
-        await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
-
-        using HttpResponseMessage response = await client.GetAsync("/js/speech-capture.mjs");
-        string script = await response.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("export function createSpeechCapture", script, StringComparison.Ordinal);
         Assert.Equal(
             "camera=(), geolocation=(), microphone=(self)",
             Assert.Single(response.Headers.GetValues("Permissions-Policy")));
@@ -377,19 +353,19 @@ public sealed class MealWorkflowApiTests
         for (int attempt = 0; attempt < 13; attempt++)
         {
             using HttpResponseMessage response = await client.PostAsJsonAsync(
-                "/api/meal-drafts/parse",
-                new ParseMealDraftRequest(DemoMessages));
+                "/api/meal-sessions",
+                new CreateMealSessionRequest(DemoMessages, new DateOnly(2026, 9, 28)));
             statuses.Add(response.StatusCode);
         }
 
         Assert.All(
             statuses.Take(12),
-            status => Assert.Equal(HttpStatusCode.OK, status));
+            status => Assert.Equal(HttpStatusCode.Created, status));
         Assert.Equal(HttpStatusCode.TooManyRequests, statuses[^1]);
 
         using HttpResponseMessage rejected = await client.PostAsJsonAsync(
-            "/api/meal-drafts/parse",
-            new ParseMealDraftRequest(DemoMessages));
+            "/api/meal-sessions",
+            new CreateMealSessionRequest(DemoMessages, new DateOnly(2026, 9, 28)));
         using JsonDocument problem = JsonDocument.Parse(
             await rejected.Content.ReadAsStringAsync());
 
