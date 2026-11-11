@@ -1,0 +1,183 @@
+import { useRef, useState } from "react";
+import type { Product } from "../api/catalog";
+import { ActionButton, GhostButton, Pressable } from "../components/Buttons";
+import { EmptyState, IconTile, Notice, RowList } from "../components/Containers";
+import { Field } from "../components/Fields";
+import { SectionHeader } from "../components/Text";
+import type { CaptureState } from "../lib/captureState";
+import * as catalogText from "../lib/catalogText";
+import { useRunner } from "../ui/uiContext";
+import { useFocusLater } from "../ui/useFocusLater";
+import { ProductForm } from "./ProductForm";
+import { ProductRow } from "./ProductParts";
+import { ProductPortionForm } from "./ProductPortionForm";
+import { useProductSearch } from "./useProductSearch";
+
+// the catalog: live search, ways to add a product and a portion of the chosen one
+export function ProductsScreen({
+  capture,
+  date,
+  onStarted,
+}: {
+  capture: CaptureState;
+  // the day shown in the diary; a portion goes there
+  date: string;
+  // a calculation is ready: the host opens the food input with it
+  onStarted: () => void;
+}) {
+  const runner = useRunner();
+  const search = useProductSearch();
+  const focusLater = useFocusLater();
+  const searchField = useRef<HTMLInputElement>(null);
+  const [portion, setPortion] = useState<Product | null>(null);
+  const [manualName, setManualName] = useState<string | null>(null);
+  const products = search.results;
+
+  // the search text is often the name of the missing product
+  const openManual = (query: string) => {
+    setManualName(query.trim());
+  };
+
+  // photos of a label and barcodes come with the next section of the new client
+  const later = (title: string) => runner.alert(title, "Этот способ появится в ближайшем обновлении. Пока добавьте продукт вручную по упаковке.", "Понятно");
+
+  const onProductAdded = async () => {
+    const openerGone = products?.length === 0;
+    await search.searchNow();
+    const announce = () => {
+      runner.announce("Продукт добавлен в каталог");
+    };
+    // «Добавить «…»» of the empty result is gone with it
+    if (openerGone) focusLater(() => searchField.current, announce);
+    else announce();
+  };
+
+  return (
+    <>
+      <Field
+        ref={searchField}
+        accessibleLabel="Поиск продукта по названию"
+        placeholder="Найти продукт"
+        maxLength={200}
+        enterKeyHint="search"
+        testId="product-search"
+        value={search.query}
+        onChange={search.setQuery}
+        onEnter={search.searchNow}
+      />
+
+      <SectionHeader title="Добавить продукт" />
+      <div className="nf-methods">
+        <Pressable
+          className="nf-method"
+          description="Вручную"
+          hint="Перенести пищевую ценность с упаковки"
+          testId="product-add-manual"
+          onClick={() => {
+            openManual(search.query);
+          }}
+        >
+          <IconTile icon="edit" />
+          <span className="nf-method__title">Вручную</span>
+        </Pressable>
+        <Pressable
+          className="nf-method"
+          description="Этикетка"
+          hint="Добавить продукт по фото этикетки"
+          testId="product-add-photo"
+          onClick={() => later("Фото этикетки")}
+        >
+          <IconTile icon="camera" />
+          <span className="nf-method__title">Этикетка</span>
+        </Pressable>
+        <Pressable
+          className="nf-method"
+          description="Штрихкод"
+          hint="Найти продукт по цифрам штрихкода в Open Food Facts"
+          testId="product-add-barcode"
+          onClick={() => later("Штрихкод")}
+        >
+          <IconTile icon="barcode" />
+          <span className="nf-method__title">Штрихкод</span>
+        </Pressable>
+      </div>
+
+      {/* the number of results follows typing, a screen reader hears it without leaving the field */}
+      <p className="nf-visually-hidden" role="status">
+        {catalogText.searchSummary(search)}
+      </p>
+      {search.failed ? (
+        <Notice
+          tone="danger"
+          testId="product-search-error"
+          action={<GhostButton text="Повторить поиск" testId="product-search-retry" onClick={search.searchNow} />}
+        >
+          Не удалось открыть каталог. Данные не удалены — повторите поиск.
+        </Notice>
+      ) : products === null ? null : products.length === 0 && search.resultsQuery !== "" ? (
+        <EmptyState
+          icon="search"
+          title="Ничего не найдено"
+          message={catalogText.nothingFound(search.resultsQuery)}
+          testId="product-search-empty"
+          action={
+            <ActionButton
+              text={`Добавить «${search.resultsQuery}»`}
+              secondary
+              testId="product-search-add"
+              onClick={() => {
+                openManual(search.resultsQuery);
+              }}
+            />
+          }
+        />
+      ) : products.length === 0 ? (
+        <EmptyState
+          icon="products"
+          title="Нет продуктов"
+          message="Добавьте продукт вручную, по фото этикетки или по штрихкоду."
+          testId="product-catalog-empty"
+        />
+      ) : (
+        <>
+          <SectionHeader title="Каталог" detail={catalogText.products(products.length)} detailTestId="product-results-count" />
+          <RowList testId="product-results">
+            {products.map(product => (
+              <ProductRow
+                key={String(product.id)}
+                product={product}
+                hint="Добавить порцию в дневник"
+                testId="product-row"
+                onClick={() => {
+                  setPortion(product);
+                }}
+              />
+            ))}
+          </RowList>
+        </>
+      )}
+
+      {portion !== null && (
+        <ProductPortionForm
+          capture={capture}
+          product={portion}
+          date={date}
+          onStarted={onStarted}
+          onClose={() => {
+            setPortion(null);
+          }}
+        />
+      )}
+
+      {manualName !== null && (
+        <ProductForm
+          initialName={manualName}
+          onSaved={onProductAdded}
+          onClose={() => {
+            setManualName(null);
+          }}
+        />
+      )}
+    </>
+  );
+}

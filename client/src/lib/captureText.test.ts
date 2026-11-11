@@ -3,7 +3,9 @@ import { ApiException, NetworkError } from "../api/errors";
 import type { components } from "../api/schema";
 import {
   aiFailure, confirmText, confirmWithoutText, context, counter, diaryDay, draftContext, matchesLastSubmitted,
-  missingNutrition, review, reviewLineDescription, reviewLineHint, title, weight,
+  finalWeight, historyTitle, ingredientWeightText, isSingleProduct, isWholeDishEaten, issueText, issueTitle,
+  missingNutrition, portionWeight, productSource, review, reviewLineDescription, reviewLineHint, status, title,
+  visibleIssues, weight,
 } from "./captureText";
 import { kilocalories } from "./nutritionText";
 
@@ -98,6 +100,135 @@ describe("captureText", () => {
     expect(counter(3200)).toBeNull();
     expect(counter(3201)).toBe("3201/4000");
     expect(counter(4000)).toBe("4000/4000");
+  });
+
+  test("the status tells whether the calculation can be confirmed", () => {
+    const ready = status(session("ReadyForConfirmation", true), today);
+    const missing = status(session("NeedsProducts", false), today);
+    const dish = status(session("ReadyForConfirmation", true, "CreateDish"), today);
+
+    expect(ready).toEqual({
+      tone: "success",
+      icon: "check",
+      title: "Готово к подтверждению",
+      context: "В дневник · сегодня, 3 ноября",
+      hint: "Проверьте состав и порцию. До подтверждения запись не попадёт в дневник.",
+    });
+    expect(missing).toMatchObject({ tone: "warning", icon: "warning", title: "Не хватает пищевой ценности" });
+    expect(missing.hint.startsWith("Добавьте пищевую ценность")).toBe(true);
+    expect(dish.context).toBe("Своё блюдо");
+    expect(dish.hint).toBe("Проверьте состав и готовый вес. Блюдо сохранится только после подтверждения.");
+    expect(title(session("ReadyForConfirmation", true, "CreateDish"), "Diary")).toBe("Проверьте блюдо");
+    expect(title(null, "CreateDish")).toBe("Новое блюдо");
+    expect(status(session("Confirmed", true), today)).toMatchObject({
+      tone: "muted", icon: "check", title: "Уже подтверждено", hint: "Этот расчёт уже подтверждён.",
+    });
+    expect(status(session("NewStatus", false), today)).toMatchObject({
+      tone: "warning", icon: "warning", title: "Проверьте расчёт",
+    });
+  });
+
+  test("weights say what is unknown and what was removed", () => {
+    const ingredient = food("Гречка", null, 150, "Exact", null, null).ingredients[0];
+    if (ingredient === undefined) throw new Error("Expected one ingredient");
+
+    expect(weight(null)).toBe("вес не указан");
+    expect(finalWeight(null)).toBe("Готовый вес не указан");
+    expect(finalWeight(undefined)).toBe("Готовый вес не указан");
+    expect(finalWeight(1234)).toBe("Готовый вес 1234 г");
+    expect(ingredientWeightText(ingredient)).toBe("150 г");
+    expect(ingredientWeightText({ ...ingredient, weightInGrams: 200, removedWeightInGrams: 50 })).toBe(
+      "200 г · убрано 50 г · вошло 150 г",
+    );
+    expect(portionWeight({
+      weightInGrams: 62.5, fractionOfDish: 0.25, weightQuality: "Exact", nutrition: null, nutritionQuality: null,
+    })).toBe("62,5 г · 25 % блюда");
+    expect(portionWeight({
+      weightInGrams: null, fractionOfDish: 0.25, weightQuality: "Unknown", nutrition: null, nutritionQuality: null,
+    })).toBe("25 % блюда");
+    expect(portionWeight({
+      weightInGrams: null, fractionOfDish: null, weightQuality: "Unknown", nutrition: null, nutritionQuality: null,
+    })).toBe("вес не указан");
+    expect(ingredientWeightText({
+      ...ingredient, productName: "Рис", weightInGrams: 200, removedWeightInGrams: null,
+      removedWeightQuality: "Unknown", includedWeightInGrams: null,
+    })).toBe("200 г · сколько убрали, не указано");
+    expect(productSource({ ...product("Рис", nutrition(1, 1, 1, 1)), sourceName: "" })).toBe("ручной ввод · точные данные");
+    expect(productSource(product("Рис", nutrition(1, 1, 1, 1)))).toBe("ручной ввод · Ручной ввод · точные данные");
+    expect(productSource({ ...product("Рис", nutrition(1, 1, 1, 1)), sourceKind: " ", sourceName: "\t" })).toBe("точные данные");
+  });
+
+  test("issues are in Russian and do not repeat the name", () => {
+    const missing = {
+      code: "product_not_found", dishName: "гречка", ingredientName: "гречка",
+      message: "The product is not available in the local catalog.",
+    };
+    const weight = {
+      code: "ingredient_weight_missing", dishName: "Плов", ingredientName: "рис",
+      message: "The ingredient weight is required for calculation.",
+    };
+    const unknown = { code: "new_code", dishName: "Плов", ingredientName: null, message: "Новая проверка." };
+
+    expect(issueTitle(missing)).toBe("гречка");
+    expect(issueTitle({ ...missing, ingredientName: "ГРЕЧКА" })).toBe("гречка");
+    expect(issueText(missing)).toBe("Этого продукта нет в каталоге. Добавьте его пищевую ценность.");
+    expect(issueTitle(weight)).toBe("Плов · рис");
+    expect(issueText(weight)).toBe("Укажите вес в поле уточнения.");
+    expect(issueTitle(unknown)).toBe("Плов");
+    expect(issueText(unknown)).toBe("Новая проверка.");
+  });
+
+  test("the hint names only the steps that are left", () => {
+    expect(status(session("NeedsProducts", false), today).hint.startsWith("Добавьте пищевую ценность продуктов")).toBe(true);
+    expect(status(session("NeedsClarification", false), today)).toMatchObject({
+      title: "Нужны уточнения", hint: "Ответьте на вопросы в поле уточнения ниже.",
+    });
+    const both = { ...session("NeedsProducts", false), clarificationQuestions: ["Сколько граммов «гречка»?"] };
+    expect(status(both, today).hint).toBe(
+      "Ответьте на вопросы в поле уточнения и добавьте пищевую ценность продуктов, которых нет в каталоге.",
+    );
+  });
+
+  test("a product without weight asks only for the weight", () => {
+    const meal = session("NeedsClarification", false);
+    meal.issues = [
+      { code: "ingredient_weight_missing", dishName: "гречка", ingredientName: "ГРЕЧКА", message: "" },
+      { code: "final_weight_missing", dishName: "Гречка", ingredientName: null, message: "" },
+      { code: "portion_missing", dishName: "ГРЕЧКА", ingredientName: null, message: "" },
+      { code: "final_weight_missing", dishName: "Плов", ingredientName: null, message: "" },
+    ];
+
+    expect(visibleIssues(meal).map(issue => issue.code)).toEqual(["ingredient_weight_missing", "final_weight_missing"]);
+    expect(visibleIssues(meal)[1]?.dishName).toBe("Плов");
+    expect(meal.issues).toHaveLength(4);
+  });
+
+  test("a product eaten on its own is not a dish even without nutrition", () => {
+    const dish = food("огурец", null, 80, "Exact", null, null);
+
+    expect(isSingleProduct(dish)).toBe(true);
+    expect(isSingleProduct({ ...dish, name: "ОГУРЕЦ" })).toBe(true);
+    expect(isSingleProduct({ ...dish, portions: [] })).toBe(false);
+    expect(isSingleProduct({ ...dish, name: "Салат" })).toBe(false);
+    expect(isSingleProduct({ ...dish, ingredients: [] })).toBe(false);
+    expect(isSingleProduct(food("ОГУРЕЦ", product("огурец", nutrition(15, 1, 0, 3)), 80, "Exact", null, null))).toBe(true);
+    expect(confirmText(session("ReadyForConfirmation", true, "CreateDish"))).toBe("Сохранить блюдо");
+  });
+
+  test("a whole dish needs one portion with a known weight equal to the final weight", () => {
+    const dish = food("Плов", null, 200, "Exact", null, null);
+
+    expect(isWholeDishEaten(dish)).toBe(true);
+    expect(isWholeDishEaten({ ...dish, finalWeightInGrams: 400 })).toBe(false);
+    expect(isWholeDishEaten({ ...dish, portions: [] })).toBe(false);
+    expect(isWholeDishEaten({ ...dish, portions: [...dish.portions, ...dish.portions] })).toBe(false);
+    expect(isWholeDishEaten(food("Плов", null, null, "Unknown", null, null))).toBe(false);
+  });
+
+  test("history separates the description from numbered clarifications", () => {
+    expect(historyTitle(0)).toBe("Описание");
+    expect(historyTitle(1)).toBe("Уточнение 1");
+    expect(historyTitle(2)).toBe("Уточнение 2");
   });
 
   test("titles and confirmation actions follow the session purpose", () => {

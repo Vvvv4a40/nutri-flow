@@ -1,13 +1,20 @@
 import { ApiException, NetworkError } from "../api/errors";
 import type { components } from "../api/schema";
+import type { AppIconKind } from "../components/AppIcon";
+import type { Tone } from "../components/cx";
 import { describeError } from "../ui/describeError";
 import { addDays, parseIsoDate } from "./dates";
 import * as nutritionText from "./nutritionText";
 
 type Nutrition = components["schemas"]["NutritionResponse"];
 type Product = components["schemas"]["ProductResponse"];
+type DishPreview = components["schemas"]["DishPreviewResponse"];
+type IngredientPreview = components["schemas"]["IngredientPreviewResponse"];
+type PortionPreview = components["schemas"]["PortionPreviewResponse"];
+type WorkflowIssue = components["schemas"]["WorkflowIssueResponse"];
 export type MealSession = components["schemas"]["MealSessionResponse"];
 export type Purpose = "Diary" | "CreateDish";
+export type PreviewStatus = { tone: Tone; icon: AppIconKind; context: string; title: string; hint: string };
 
 // texts of the food input and the calculation (CaptureText of the blazor client)
 export const saved = "Сохранено на устройстве";
@@ -74,6 +81,47 @@ export function placeholder(clarifying: boolean, purpose: Purpose): string {
 // the counter only appears near the limit, where it helps
 export function counter(length: number): string | null {
   return length > maximumLength * 0.8 ? `${String(length)}/${String(maximumLength)}` : null;
+}
+
+export function status(session: MealSession, today: string): PreviewStatus {
+  let tone: Tone = "warning";
+  let icon: AppIconKind = "warning";
+  let title = "Проверьте расчёт";
+  switch (session.status) {
+    case "ReadyForConfirmation":
+      tone = "success";
+      icon = "check";
+      title = "Готово к подтверждению";
+      break;
+    case "NeedsClarification":
+      title = "Нужны уточнения";
+      break;
+    case "NeedsProducts":
+      title = "Не хватает пищевой ценности";
+      break;
+    case "Confirmed":
+      tone = "muted";
+      icon = "check";
+      title = "Уже подтверждено";
+      break;
+  }
+
+  let hint: string;
+  if (session.status === "Confirmed") {
+    hint = "Этот расчёт уже подтверждён.";
+  } else if (session.canConfirm) {
+    hint = isDish(session)
+      ? "Проверьте состав и готовый вес. Блюдо сохранится только после подтверждения."
+      : "Проверьте состав и порцию. До подтверждения запись не попадёт в дневник.";
+  } else if (session.status === "NeedsProducts") {
+    hint = session.clarificationQuestions.length === 0
+      ? "Добавьте пищевую ценность продуктов, которых нет в каталоге, — расчёт обновится сам."
+      : "Ответьте на вопросы в поле уточнения и добавьте пищевую ценность продуктов, которых нет в каталоге.";
+  } else {
+    hint = "Ответьте на вопросы в поле уточнения ниже.";
+  }
+  const context = isDish(session) ? "Своё блюдо" : `В дневник · ${diaryDay(session.mealDate, today)}`;
+  return { tone, icon, context, title, hint };
 }
 
 export function draftContext(draft: { purpose: Purpose; mealDate: string }, today: string): string {
@@ -189,6 +237,78 @@ export function missingNutrition(canEnterNutrition: boolean, canEstimate = true)
 
 export function weight(grams: number | null): string {
   return grams === null ? "вес не указан" : `${nutritionText.amount(grams)} г`;
+}
+
+export function finalWeight(grams: number | null | undefined): string {
+  return grams == null ? "Готовый вес не указан" : `Готовый вес ${weight(grams)}`;
+}
+
+export function portionWeight(portion: PortionPreview): string {
+  if (portion.fractionOfDish === null) return weight(portion.weightInGrams);
+  const fraction = `${nutritionText.amount(portion.fractionOfDish * 100)} % блюда`;
+  return portion.weightInGrams === null ? fraction : `${weight(portion.weightInGrams)} · ${fraction}`;
+}
+
+export function ingredientWeightText(ingredient: IngredientPreview): string {
+  if (ingredient.removedWeightInGrams === null) {
+    return `${weight(ingredient.weightInGrams)} · сколько убрали, не указано`;
+  }
+  return ingredient.removedWeightInGrams > 0
+    ? `${weight(ingredient.weightInGrams)} · убрано ${weight(ingredient.removedWeightInGrams)} · вошло ${weight(ingredient.includedWeightInGrams)}`
+    : weight(ingredient.weightInGrams);
+}
+
+export function isSingleProduct(dish: DishPreview): boolean {
+  const only = dish.ingredients.length === 1 ? dish.ingredients[0] : undefined;
+  return only !== undefined && dish.portions.length > 0 &&
+    (only.resolvedProduct?.name ?? only.productName).toLocaleLowerCase("ru-RU") === dish.name.toLocaleLowerCase("ru-RU");
+}
+
+export function visibleIssues(session: MealSession): WorkflowIssue[] {
+  const weightless = new Set(session.issues
+    .filter(issue => issue.code === "ingredient_weight_missing" &&
+      issue.ingredientName?.toLocaleLowerCase("ru-RU") === issue.dishName.toLocaleLowerCase("ru-RU"))
+    .map(issue => issue.dishName.toLocaleLowerCase("ru-RU")));
+  return session.issues.filter(issue =>
+    (issue.code !== "final_weight_missing" && issue.code !== "portion_missing") ||
+    !weightless.has(issue.dishName.toLocaleLowerCase("ru-RU")));
+}
+
+export function isWholeDishEaten(dish: DishPreview): boolean {
+  const only = dish.portions.length === 1 ? dish.portions[0] : undefined;
+  return only !== undefined && only.weightInGrams !== null && only.weightInGrams === dish.finalWeightInGrams;
+}
+
+export function issueTitle(issue: WorkflowIssue): string {
+  return issue.ingredientName === null || issue.ingredientName.toLocaleLowerCase("ru-RU") === issue.dishName.toLocaleLowerCase("ru-RU")
+    ? issue.dishName
+    : `${issue.dishName} · ${issue.ingredientName}`;
+}
+
+export function issueText(issue: WorkflowIssue): string {
+  switch (issue.code) {
+    case "product_not_found": return "Этого продукта нет в каталоге. Добавьте его пищевую ценность.";
+    case "product_ambiguous": return "В каталоге несколько таких продуктов с разной пищевой ценностью. Уточните название в поле уточнения.";
+    case "ingredient_weight_missing": return "Укажите вес в поле уточнения.";
+    case "removed_weight_missing": return "Укажите в поле уточнения, сколько граммов убрали.";
+    case "final_weight_missing": return "Укажите в поле уточнения вес готового блюда.";
+    case "portion_missing": return "Укажите в поле уточнения, сколько вы съели.";
+    case "single_dish_required": return "Опишите одно блюдо с названием, чтобы сохранить его состав.";
+    case "saved_dish_invalid": return "Проверьте название и готовый вес: пищевая ценность получилась больше возможной.";
+    default: return issue.message;
+  }
+}
+
+export function historyTitle(index: number): string {
+  return index === 0 ? "Описание" : `Уточнение ${String(index)}`;
+}
+
+export function productSource(product: Product): string {
+  return [
+    product.sourceKind.trim().length > 0 ? nutritionText.source(product.sourceKind) : null,
+    product.sourceName.trim().length > 0 ? product.sourceName : null,
+    nutritionText.quality(product.dataQuality),
+  ].filter(value => value !== null).join(" · ");
 }
 
 // what a failed request to the recognition service tells the user; the typed text stays in the field and on the device

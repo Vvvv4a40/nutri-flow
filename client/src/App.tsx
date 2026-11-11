@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { refreshSavedDishes } from "./api/catalog";
 import { refreshDiary } from "./api/diary";
 import type { ConfirmResult } from "./api/meals";
 import { dailyProgressQuery } from "./api/queries";
@@ -14,6 +15,8 @@ import { today } from "./lib/dates";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ConfirmSessionButton } from "./screens/ConfirmSessionButton";
 import { DiaryScreen } from "./screens/DiaryScreen";
+import { DishesScreen } from "./screens/DishesScreen";
+import { ProductsScreen } from "./screens/ProductsScreen";
 import { useEmitter, useRunner } from "./ui/uiContext";
 
 // the showcase is a development tool: in a production build the condition is false and the module is not bundled
@@ -34,6 +37,8 @@ export function App() {
   const [tab, setTab] = useState<ShellTab>("diary");
   // the day the diary shows; a new description goes into it
   const [date, setDate] = useState(today);
+  // the input opens for a calculation made in the catalog or the dishes: its sum or status is read first
+  const [focusReview, setFocusReview] = useState(false);
   const [showcase, setShowcase] = useState(() => Showcase !== null && new URLSearchParams(location.search).has("showcase"));
   // the food input outlives its screen: leaving the section keeps the typed text and the calculation
   const [capture] = useState(() => new CaptureState());
@@ -57,12 +62,27 @@ export function App() {
 
   const select = (next: ShellTab) => {
     setTab(next);
+    setFocusReview(false);
     // every section starts at its top, as on the phone
     scrollTo(0, 0);
   };
 
-  // the diary with the new entry is already on screen, so only a problem with the saved input needs a dialog
+  const openStarted = () => {
+    select("input");
+    setFocusReview(true);
+  };
+
+  // the diary with the new entry or the dishes with the new dish are already on screen,
+  // so only a problem with the saved input needs a dialog
   const onConfirmed = async (result: ConfirmResult) => {
+    const dish = result.savedDish ?? null;
+    if (dish !== null) {
+      await refreshSavedDishes(client);
+      select("dishes");
+      await announceSaved(`Блюдо «${dish.name}» сохранено`);
+      return;
+    }
+
     const day = result.session.mealDate;
     await refreshDiary(client);
     // the day is read before the diary opens, so it shows the new entry at once instead of the day before it.
@@ -71,7 +91,10 @@ export function App() {
     await client.query({ ...dailyProgressQuery(day), networkMode: "always", retry: false }).catch(() => undefined);
     setDate(day);
     select("diary");
-    const message = "Запись добавлена в дневник";
+    await announceSaved("Запись добавлена в дневник");
+  };
+
+  const announceSaved = async (message: string) => {
     if (capture.draftProblem !== null) {
       await runner.alert("Сохранено", `${message}. ${capture.draftProblem}`, "Готово");
       // the confirmation button that had the focus is gone with the input screen
@@ -119,11 +142,23 @@ export function App() {
         <CaptureScreen
           capture={capture}
           date={date}
+          focusReview={focusReview}
           onOpenProducts={() => {
             select("products");
           }}
           onOpenDishes={() => {
             select("dishes");
+          }}
+        />
+      ) : tab === "products" ? (
+        <ProductsScreen capture={capture} date={date} onStarted={openStarted} />
+      ) : tab === "dishes" ? (
+        <DishesScreen
+          capture={capture}
+          date={date}
+          onStarted={openStarted}
+          onOpenInput={() => {
+            select("input");
           }}
         />
       ) : (

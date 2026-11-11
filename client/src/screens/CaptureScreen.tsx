@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { capabilitiesQuery } from "../api/queries";
-import { ActionButton, GhostButton } from "../components/Buttons";
+import type { Product } from "../api/catalog";
+import { ActionButton, GhostButton, Segmented, type SegmentedOption } from "../components/Buttons";
 import { Card, EmptyState, Notice, Row, RowList } from "../components/Containers";
 import { TextArea } from "../components/Fields";
 import { BodyText, Caption, Overline, SectionHeader } from "../components/Text";
@@ -11,10 +12,18 @@ import { today } from "../lib/dates";
 import { describeError } from "../ui/describeError";
 import { useEmitter, useRunner } from "../ui/uiContext";
 import { MealReview } from "./MealReview";
+import { DishBuilderForm } from "./DishBuilderForm";
+import { ProductForm } from "./ProductForm";
 import { ReviewWeightForm } from "./ReviewWeightForm";
+import { SessionPreview } from "./SessionPreview";
 
-// own nutrition of a line needs the product form, which comes with the products and dishes section
-const canEnterNutrition = false;
+const purposes: readonly SegmentedOption[] = [
+  { text: "В дневник", testId: "input-purpose-diary" },
+  { text: "Создать блюдо", testId: "input-purpose-dish" },
+];
+
+// a product for an ingredient of the calculation: its exact name, and the estimate the user corrects
+type ProductRequest = { name: string; initial: Product | null };
 
 // food input: the description or a clarification, its saved text and the calculation (CaptureScreen of the blazor client).
 // the state lives in the app, so leaving the section keeps both
@@ -38,6 +47,9 @@ export function CaptureScreen({
   const capabilities = useQuery(capabilitiesQuery);
   const [error, setError] = useState<string | null>(null);
   const [editingWeight, setEditingWeight] = useState<captureText.ReviewLine | null>(null);
+  const [productRequest, setProductRequest] = useState<ProductRequest | null>(null);
+  const [buildingDish, setBuildingDish] = useState(false);
+  const statusCard = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const reviewSection = useRef<HTMLElement>(null);
   // where the focus goes after the next render, when the control that had it is gone
@@ -53,9 +65,10 @@ export function CaptureScreen({
   useEffect(() => {
     const target = pendingFocus.current;
     if (target === null) return;
-    if (target === "review" && reviewSection.current !== null) {
+    const review = reviewSection.current ?? statusCard.current;
+    if (target === "review" && review !== null) {
       pendingFocus.current = null;
-      reviewSection.current.focus();
+      review.focus();
     } else if (target === "editor" && editor.current !== null) {
       pendingFocus.current = null;
       editor.current.focus();
@@ -116,9 +129,12 @@ export function CaptureScreen({
   // one tap on a line of the calculation: the weight is what usually needs a fix
   const lineActions = (line: captureText.ReviewLine) =>
     runner.run(async () => {
-      const action = await runner.choose(line.name, "Отмена", "Убрать из записи", "Изменить вес");
+      const own = line.product !== null || line.missingProduct !== null;
+      const action = await runner.choose(line.name, "Отмена", "Убрать из записи", "Изменить вес", ...(own ? ["Указать свои КБЖУ"] : []));
       if (action === "Изменить вес") {
         setEditingWeight(line);
+      } else if (action === "Указать свои КБЖУ") {
+        setProductRequest({ name: line.missingProduct ?? line.product?.name ?? line.name, initial: line.product });
       } else if (action === "Убрать из записи") {
         try {
           await capture.removeDish(line.dishIndex);
@@ -178,7 +194,7 @@ export function CaptureScreen({
         <MealReview
           ref={reviewSection}
           session={session}
-          canEnterNutrition={canEnterNutrition}
+          canEnterNutrition
           // the same switch as free text: without a recognition service the server cannot estimate either
           canEstimate={capabilities.data?.supportsFreeText !== false}
           onLine={lineActions}
@@ -187,6 +203,23 @@ export function CaptureScreen({
               await capture.estimateMissing();
             })
           }
+        />
+      )}
+
+      {session !== null && captureText.isDish(session) && (
+        <SessionPreview
+          ref={statusCard}
+          session={session}
+          onAddProduct={name => {
+            setProductRequest({ name, initial: null });
+          }}
+          onRefresh={() =>
+            runner.run(async () => {
+              await capture.refresh();
+              pendingFocus.current = "review";
+            })
+          }
+          onAnswer={() => editor.current?.focus()}
         />
       )}
 
@@ -219,7 +252,19 @@ export function CaptureScreen({
         </Card>
       ) : (
         <>
-          {session === null && <Caption testId="input-context">{captureText.context(capture.purpose, capture.date, now)}</Caption>}
+          {session === null && (
+            <>
+              <Segmented
+                label="Что записать"
+                options={purposes}
+                selected={capture.purpose === "CreateDish" ? 1 : 0}
+                onSelect={index => {
+                  capture.setPurpose(index === 1 ? "CreateDish" : "Diary");
+                }}
+              />
+              <Caption testId="input-context">{captureText.context(capture.purpose, capture.date, now)}</Caption>
+            </>
+          )}
 
           {capabilities.data?.supportsFreeText === false && (
             <Notice icon="key" testId="input-ai-notice">
@@ -276,10 +321,23 @@ export function CaptureScreen({
           </div>
 
           {session === null ? (
-            // the manual ways need no recognition: a catalog product or a saved dish
+            // the manual ways need no recognition: a catalog product, a saved dish or a dish built from products
             <>
               <SectionHeader title="Или без описания" />
               <RowList testId="input-alternatives">
+                {capture.purpose === "CreateDish" ? (
+                  <Row
+                    title="Собрать из продуктов"
+                    subtitle="Ингредиенты из каталога и готовый вес"
+                    icon="dishes"
+                    description="Собрать из продуктов, ингредиенты из каталога и готовый вес"
+                    testId="input-manual-dish"
+                    onClick={() => {
+                      setBuildingDish(true);
+                    }}
+                  />
+                ) : (
+                  <>
                 <Row
                   title="Продукт из каталога"
                   subtitle="Найти и указать вес порции"
@@ -296,12 +354,43 @@ export function CaptureScreen({
                   testId="input-saved-dishes"
                   onClick={onOpenDishes}
                 />
+                  </>
+                )}
               </RowList>
             </>
           ) : (
             <GhostButton text="Начать запись заново" danger className="nf-capture-restart" testId="draft-restart" onClick={restart} />
           )}
         </>
+      )}
+
+      {productRequest !== null && (
+        <ProductForm
+          initialName={productRequest.name}
+          exactName
+          initial={productRequest.initial}
+          onSaved={async () => {
+            // the calculation finds the new product by its name on the next read
+            await capture.refresh();
+            pendingFocus.current = "review";
+          }}
+          onClose={() => {
+            setProductRequest(null);
+          }}
+        />
+      )}
+
+      {buildingDish && (
+        <DishBuilderForm
+          capture={capture}
+          date={date}
+          onStarted={() => {
+            pendingFocus.current = "review";
+          }}
+          onClose={() => {
+            setBuildingDish(false);
+          }}
+        />
       )}
 
       {editingWeight !== null && (

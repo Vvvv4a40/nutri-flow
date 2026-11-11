@@ -480,3 +480,109 @@ describe("CaptureState", () => {
     expect(capture.loaded).toBe(true);
   });
 });
+
+// a calculation from the catalog or the dishes: no recognition, the same confirmation as a description
+describe("CaptureState.start", () => {
+  const refuse = () => Promise.reject(new Error("Nothing to replace, no question expected."));
+
+  function made(meals: FakeMeals, id: string, purpose: "Diary" | "CreateDish" = "Diary", mealDate = today) {
+    return () => {
+      meals.calls.push(`manual ${id}`);
+      return Promise.resolve(meals.sessions.set(id, session(id, ["Ручной ввод"], { purpose, mealDate })).get(id) as MealSession);
+    };
+  }
+
+  test("an empty input starts without a question and the calculation is resumed after a restart", async () => {
+    const { capture, meals, store } = await start();
+
+    expect(await capture.start(made(meals, "m1", "Diary", "2026-11-02"), refuse)).toBe(true);
+
+    expect(capture.session?.id).toBe("m1");
+    expect(capture.date).toBe("2026-11-02");
+    expect(store.sessionId).toBe("m1");
+    const { capture: restarted } = await start(meals, store);
+    expect(restarted.session?.id).toBe("m1");
+  });
+
+  test("typed text is replaced only when the user agrees", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка 150 г");
+    let asked = 0;
+
+    expect(await capture.start(made(meals, "m1"), () => Promise.resolve(++asked < 0))).toBe(false);
+    expect(asked).toBe(1);
+    expect(meals.calls).toEqual([]);
+    expect(capture.session).toBeNull();
+    expect(capture.text).toBe("гречка 150 г");
+
+    expect(await capture.start(made(meals, "m1"), () => Promise.resolve(true))).toBe(true);
+    expect(capture.session?.id).toBe("m1");
+    expect(capture.text).toBe("");
+    expect(store.draft).toBeNull();
+  });
+
+  test("an open calculation is replaced only when the user agrees", async () => {
+    const { capture, meals } = await start();
+    await capture.start(made(meals, "m1"), refuse);
+
+    expect(await capture.start(made(meals, "m2"), () => Promise.resolve(false))).toBe(false);
+    expect(capture.session?.id).toBe("m1");
+
+    expect(await capture.start(made(meals, "m2"), () => Promise.resolve(true))).toBe(true);
+    expect(capture.session?.id).toBe("m2");
+  });
+
+  test("a waiting saved text blocks the start until it is decided", async () => {
+    const store = new MemoryStore();
+    store.draft = JSON.stringify({ text: "старый текст", mealDate: today, purpose: "Diary", sessionId: "gone" } satisfies InputDraft);
+    const { capture, meals } = await start(new FakeMeals(), store);
+    expect(capture.blocked).toBe(true);
+
+    await expect(capture.start(made(meals, "m1"), refuse)).rejects.toThrow(captureText.blocked);
+    expect(meals.calls).toEqual([]);
+
+    capture.discardDraft();
+    expect(await capture.start(made(meals, "m1"), refuse)).toBe(true);
+  });
+
+  test("a dish from products is a dish calculation, a portion of a saved dish a diary one", async () => {
+    const { capture, meals } = await start();
+
+    await capture.start(made(meals, "d1", "CreateDish"), refuse);
+    expect(capture.purpose).toBe("CreateDish");
+    await capture.confirm();
+    expect(capture.purpose).toBe("Diary");
+
+    await capture.start(made(meals, "p1", "Diary"), refuse);
+    expect(capture.purpose).toBe("Diary");
+  });
+
+  test("after a failed read of the saved input nothing replaces it", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    store.sessionId = "s";
+    store.draft = JSON.stringify({ text: "гречка 150 г", mealDate: today, purpose: "Diary", sessionId: null } satisfies InputDraft);
+    const offline = new NetworkError();
+    meals.find = () => Promise.reject(offline);
+    const capture = new CaptureState(meals, store, () => today);
+    await capture.load();
+
+    capture.setPurpose("CreateDish");
+    await expect(capture.start(made(meals, "m1"), refuse)).rejects.toBe(offline);
+
+    expect(meals.calls).toEqual([]);
+    expect(store.sessionId).toBe("s");
+    expect(JSON.parse(store.draft) as InputDraft).toMatchObject({ text: "гречка 150 г", purpose: "Diary" });
+  });
+
+  test("a failed request keeps the typed text and the calculation on screen", async () => {
+    const { capture, meals } = await start();
+    await capture.start(made(meals, "m1"), refuse);
+    capture.setText("ещё чай");
+
+    await expect(capture.start(() => Promise.reject(new NetworkError()), () => Promise.resolve(true))).rejects.toBeInstanceOf(NetworkError);
+
+    expect(capture.session?.id).toBe("m1");
+    expect(capture.text).toBe("ещё чай");
+  });
+});

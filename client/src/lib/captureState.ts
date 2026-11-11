@@ -134,6 +134,14 @@ export class CaptureState extends Emitter {
     return this.loading;
   }
 
+  // the saved input is read before anything may replace it: after a failed read the text on the device is unknown
+  async ensureLoaded(): Promise<void> {
+    await this.load();
+    if (this.loaded) return;
+    if (this.loadError instanceof Error) throw this.loadError;
+    throw new Error("Не удалось открыть сохранённый ввод. Повторите.");
+  }
+
   private async loadSaved(): Promise<void> {
     this.loadError = null;
     this.session = null;
@@ -195,7 +203,7 @@ export class CaptureState extends Emitter {
   }
 
   setPurpose(purpose: Purpose): void {
-    if (this.session !== null || this.blocked || this.purpose === purpose) return;
+    if (!this.loaded || this.session !== null || this.blocked || this.purpose === purpose) return;
     this.purpose = purpose;
     this.persist();
   }
@@ -268,6 +276,20 @@ export class CaptureState extends Emitter {
     if (this.text.trim() === message) this.clearSubmittedInput();
     else this.persist();
     this.emit();
+  }
+
+  // a calculation made without recognition (a catalog product, a saved dish, a dish from products) takes the place of
+  // the one on screen and of the typed text only when the user agrees; false leaves both as they are
+  async start(create: () => Promise<MealSession>, confirmReplace: () => Promise<boolean>): Promise<boolean> {
+    await this.ensureLoaded();
+    this.requireUnblocked();
+    if ((this.session !== null || this.text.trim() !== "") && !(await confirmReplace())) return false;
+    const next = await create();
+    this.store.writeSessionId(next.id);
+    this.useSession(next);
+    this.clearSubmittedInput();
+    this.emit();
+    return true;
   }
 
   async refresh(): Promise<void> {
