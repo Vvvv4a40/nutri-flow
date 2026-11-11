@@ -15,6 +15,8 @@ $trialRoot = Join-Path ([System.IO.Path]::GetTempPath()) "nutriflow-workflow-$([
 $mealDate = '2026-10-06'
 $fractionalMealDate = '2026-10-07'
 $server = $null
+$databaseContainer = "nutriflow-workflow-$([guid]::NewGuid().ToString('N'))"
+$connectionString = $null
 
 if (-not (Test-Path -LiteralPath $apiAssembly -PathType Leaf)) {
     throw "Build the solution first: dotnet build NutriFlow.sln --configuration $Configuration"
@@ -61,6 +63,36 @@ function Stop-Api {
     }
 }
 
+function Start-Database {
+    # the same image as compose.dev.yml and the tests, so the script checks the version the server will run
+    $compose = Get-Content -LiteralPath (Join-Path $repositoryRoot 'compose.dev.yml') -Raw
+    if ($compose -notmatch '(?m)^\s*image:\s*(postgres:\S+)\s*$') { throw 'compose.dev.yml has no postgres image.' }
+    $image = $Matches[1]
+    $password = [guid]::NewGuid().ToString('N')
+    docker run --detach --rm --name $databaseContainer `
+        --env POSTGRES_USER=nutriflow --env POSTGRES_DB=nutriflow --env "POSTGRES_PASSWORD=$password" `
+        --env 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=en_US.utf8' `
+        --publish '127.0.0.1::5432' $image | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "PostgreSQL did not start from $image; is Docker running?" }
+
+    # the image initializes with a temporary server that does not listen on TCP, so wait for TCP
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        docker exec $databaseContainer pg_isready --host 127.0.0.1 --username nutriflow --dbname nutriflow 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) { break }
+        if ($timer.Elapsed.TotalSeconds -gt 60) { throw 'PostgreSQL did not become ready.' }
+        [System.Threading.Tasks.Task]::Delay(500).GetAwaiter().GetResult()
+    }
+
+    $address = docker port $databaseContainer 5432/tcp | Select-Object -First 1
+    if ($address -notmatch ':([0-9]+)$') { throw "Unexpected PostgreSQL address: $address" }
+    return "Host=127.0.0.1;Port=$($Matches[1]);Database=nutriflow;Username=nutriflow;Password=$password"
+}
+
+function Stop-Database {
+    docker rm --force $databaseContainer 2>&1 | Out-Null
+}
+
 function Start-Api {
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new($dotnetPath)
     $startInfo.WorkingDirectory = $trialRoot
@@ -86,7 +118,7 @@ function Start-Api {
         '--Ai:Provider', 'Fake',
         '--Demo:SeedData', 'true',
         '--Database:ApplyMigrationsOnStartup', 'true',
-        '--Database:Path', (Join-Path $trialRoot 'nutriflow.db'),
+        '--ConnectionStrings:NutriFlow', $connectionString,
         '--Storage:LabelPhotosPath', (Join-Path $trialRoot 'label-photos'),
         '--OpenFoodFacts:BaseUrl', 'http://127.0.0.1:1/',
         '--Logging:LogLevel:Default', 'Warning',
@@ -187,6 +219,7 @@ function Confirm-Session {
 
 try {
     Write-Host "Private synthetic storage: $trialRoot"
+    $connectionString = Start-Database
     $server = Start-Api
     $capabilities = Invoke-Api GET 'api/capabilities'
     Assert-Equal 'Fake' $capabilities.GetProperty('aiProvider').GetString() 'provider'
@@ -310,5 +343,6 @@ try {
 }
 finally {
     Stop-Api $server
+    Stop-Database
     Write-Host "Synthetic storage retained for inspection: $trialRoot"
 }

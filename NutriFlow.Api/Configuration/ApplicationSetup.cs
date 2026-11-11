@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Api.Services;
 using NutriFlow.Infrastructure;
-using NutriFlow.Infrastructure.LabelPhotos;
 using NutriFlow.Infrastructure.Persistence;
 
 namespace NutriFlow.Api.Configuration;
@@ -117,10 +116,6 @@ internal static class ApplicationSetup
             scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
 
         await dbContext.Database.MigrateAsync();
-        string configuredPath = app.Configuration["Storage:LabelPhotosPath"] ?? "data/label-photos";
-        await LegacyLabelPhotoImporter.ImportAsync(
-            dbContext,
-            Path.GetFullPath(configuredPath, app.Environment.ContentRootPath));
     }
 
     private static async Task SeedDemoDataAsync(IServiceProvider services)

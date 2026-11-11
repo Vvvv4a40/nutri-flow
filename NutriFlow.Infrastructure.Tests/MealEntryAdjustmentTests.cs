@@ -1,5 +1,5 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
 
@@ -170,13 +170,13 @@ public sealed class MealEntryAdjustmentTests
         await store.DeleteEntryAsync(entry.Id, 1);
 
         Assert.Equal(2, await context.Database.SqlQuery<int>($"""
-            SELECT Revision AS Value FROM MealEntryAdjustments WHERE MealEntryId = {entry.Id}
+            SELECT "Revision" AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
         Assert.Equal("80.125", await context.Database.SqlQuery<string>($"""
-            SELECT WeightInGrams AS Value FROM MealEntryAdjustments WHERE MealEntryId = {entry.Id}
+            SELECT "WeightInGrams"::text AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
         Assert.Equal((int)DataQuality.Estimated, await context.Database.SqlQuery<int>($"""
-            SELECT WeightQuality AS Value FROM MealEntryAdjustments WHERE MealEntryId = {entry.Id}
+            SELECT "WeightQuality" AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
         Assert.Null(await store.FindEntryAsync(entry.Id));
     }
@@ -190,8 +190,8 @@ public sealed class MealEntryAdjustmentTests
         await using (NutriFlowDbContext context = database.CreateContext())
         {
             await context.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO Users (Id, CreatedAtUtc, IsLegacyLocal)
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, 0)
+                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
+                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
                 """);
         }
 
@@ -226,8 +226,8 @@ public sealed class MealEntryAdjustmentTests
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
         await context.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE MealSessions SET Status = {(int)status}, Purpose = {(int)purpose}
-            WHERE Id = {entry.MealSessionId}
+            UPDATE "MealSessions" SET "Status" = {(int)status}, "Purpose" = {(int)purpose}
+            WHERE "Id" = {entry.MealSessionId}
             """);
         DailyDiaryStore store = new(context);
 
@@ -337,13 +337,13 @@ public sealed class MealEntryAdjustmentTests
 
         string update = corruption switch
         {
-            "original_weight" => "UPDATE MealEntries SET WeightInGrams = '0' WHERE Id = {0}",
-            "original_nutrition" => "UPDATE MealEntries SET Calories = '-1' WHERE Id = {0}",
-            "original_quality" => "UPDATE MealEntries SET Quality = 99 WHERE Id = {0}",
-            "adjustment_weight" => "UPDATE MealEntryAdjustments SET WeightInGrams = '0' WHERE MealEntryId = {0}",
-            "adjustment_quality" => "UPDATE MealEntryAdjustments SET WeightQuality = 2 WHERE MealEntryId = {0}",
-            "adjustment_revision" => "UPDATE MealEntryAdjustments SET Revision = 0 WHERE MealEntryId = {0}",
-            "adjustment_overflow" => "UPDATE MealEntryAdjustments SET WeightInGrams = '79228162514264337593543950335' WHERE MealEntryId = {0}",
+            "original_weight" => """UPDATE "MealEntries" SET "WeightInGrams" = 0 WHERE "Id" = {0}""",
+            "original_nutrition" => """UPDATE "MealEntries" SET "Calories" = -1 WHERE "Id" = {0}""",
+            "original_quality" => """UPDATE "MealEntries" SET "Quality" = 99 WHERE "Id" = {0}""",
+            "adjustment_weight" => """UPDATE "MealEntryAdjustments" SET "WeightInGrams" = 0 WHERE "MealEntryId" = {0}""",
+            "adjustment_quality" => """UPDATE "MealEntryAdjustments" SET "WeightQuality" = 2 WHERE "MealEntryId" = {0}""",
+            "adjustment_revision" => """UPDATE "MealEntryAdjustments" SET "Revision" = 0 WHERE "MealEntryId" = {0}""",
+            "adjustment_overflow" => """UPDATE "MealEntryAdjustments" SET "WeightInGrams" = 79228162514264337593543950335 WHERE "MealEntryId" = {0}""",
             _ => throw new ArgumentOutOfRangeException(nameof(corruption))
         };
         await context.Database.ExecuteSqlRawAsync(update, entry.Id);
@@ -403,7 +403,7 @@ public sealed class MealEntryAdjustmentTests
         await using NutriFlowDbContext read = database.CreateContext();
         Assert.Equal(1, await AdjustmentCountAsync(read));
         Assert.Equal(1, await read.Database.SqlQuery<int>($"""
-            SELECT Revision AS Value FROM MealEntryAdjustments WHERE MealEntryId = {entry.Id}
+            SELECT "Revision" AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
     }
 
@@ -424,7 +424,7 @@ public sealed class MealEntryAdjustmentTests
         Assert.Equal(1, await AdjustmentCountAsync(read));
         Assert.Null(await new DailyDiaryStore(read).FindEntryAsync(entry.Id));
         Assert.Equal(1, await read.Database.SqlQuery<int>($"""
-            SELECT Revision AS Value FROM MealEntryAdjustments WHERE MealEntryId = {entry.Id}
+            SELECT "Revision" AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
     }
 
@@ -436,16 +436,13 @@ public sealed class MealEntryAdjustmentTests
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
         DailyDiaryStore store = new(context);
-        await context.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER RejectAdjustment BEFORE INSERT ON MealEntryAdjustments
-            BEGIN SELECT RAISE(ABORT, 'adjustment rejected'); END;
-            """);
+        await CreateRejectingTriggerAsync(context, "RejectAdjustment", "INSERT");
 
         await Assert.ThrowsAsync<DbUpdateException>(() => store.UpdateEntryWeightAsync(entry.Id, 0, 80m));
         Assert.Equal(0, await AdjustmentCountAsync(context));
         Assert.Equal(0, Assert.IsType<StoredMealEntry>(await store.FindEntryAsync(entry.Id)).Revision);
         Assert.DoesNotContain(context.ChangeTracker.Entries(), tracked => tracked.State == EntityState.Added);
-        await context.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectAdjustment");
+        await context.Database.ExecuteSqlRawAsync("""DROP TRIGGER "RejectAdjustment" ON "MealEntryAdjustments" """);
         Assert.Equal(MealEntryChangeKind.Updated, (await store.UpdateEntryWeightAsync(entry.Id, 0, 80m)).Kind);
     }
 
@@ -459,12 +456,9 @@ public sealed class MealEntryAdjustmentTests
         DailyDiaryStore store = new(context);
         await store.UpdateEntryWeightAsync(entry.Id, 0, 80m);
         string adjustment = await AdjustmentSnapshotAsync(context, entry.Id);
-        await context.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER RejectAdjustmentUpdate BEFORE UPDATE ON MealEntryAdjustments
-            BEGIN SELECT RAISE(ABORT, 'adjustment update rejected'); END;
-            """);
+        await CreateRejectingTriggerAsync(context, "RejectAdjustmentUpdate", "UPDATE");
 
-        await Assert.ThrowsAsync<SqliteException>(() => store.DeleteEntryAsync(entry.Id, 1));
+        await Assert.ThrowsAsync<PostgresException>(() => store.DeleteEntryAsync(entry.Id, 1));
         Assert.Equal(adjustment, await AdjustmentSnapshotAsync(context, entry.Id));
         Assert.Equal(1, Assert.IsType<StoredMealEntry>(await store.FindEntryAsync(entry.Id)).Revision);
     }
@@ -496,13 +490,16 @@ public sealed class MealEntryAdjustmentTests
         await using NutriFlowDbContext context = database.CreateContext();
         await new DailyDiaryStore(context).DeleteEntryAsync(entry.Id, 0);
 
-        await Assert.ThrowsAsync<SqliteException>(() => context.Database.ExecuteSqlInterpolatedAsync($"""
-            DELETE FROM MealEntries WHERE Id = {entry.Id}
+        PostgresException deletion = await Assert.ThrowsAsync<PostgresException>(() =>
+            context.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM "MealEntries" WHERE "Id" = {entry.Id}
+                """));
+        PostgresException orphan = await Assert.ThrowsAsync<PostgresException>(() => context.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "MealEntryAdjustments" ("MealEntryId", "WeightInGrams", "WeightQuality", "Revision", "IsDeleted", "UpdatedAtUtc")
+            VALUES (999999, 100, 1, 1, FALSE, '2026-10-05T00:00:00+00:00')
             """));
-        await Assert.ThrowsAsync<SqliteException>(() => context.Database.ExecuteSqlRawAsync("""
-            INSERT INTO MealEntryAdjustments (MealEntryId, WeightInGrams, WeightQuality, Revision, IsDeleted, UpdatedAtUtc)
-            VALUES (999999, '100', 1, 1, 0, '2026-10-05T00:00:00+00:00')
-            """));
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, deletion.SqlState);
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, orphan.SqlState);
         Assert.Equal(1, await EntryCountAsync(context));
         Assert.Equal(1, await AdjustmentCountAsync(context));
     }
@@ -542,37 +539,49 @@ public sealed class MealEntryAdjustmentTests
     private static Task<string> EntrySnapshotAsync(NutriFlowDbContext context, int id)
     {
         return context.Database.SqlQuery<string>($"""
-            SELECT json_object('Id', Id, 'MealSessionId', MealSessionId, 'Sequence', Sequence,
-                'MealDate', MealDate, 'Name', Name, 'WeightInGrams', WeightInGrams, 'Calories', Calories,
-                'ProteinGrams', ProteinGrams, 'FatGrams', FatGrams, 'CarbohydratesGrams', CarbohydratesGrams,
-                'Quality', Quality, 'CreatedAtUtc', CreatedAtUtc) AS Value FROM MealEntries WHERE Id = {id}
+            SELECT json_build_object('Id', "Id", 'MealSessionId', "MealSessionId", 'Sequence', "Sequence",
+                'MealDate', "MealDate", 'Name', "Name", 'WeightInGrams', "WeightInGrams", 'Calories', "Calories",
+                'ProteinGrams', "ProteinGrams", 'FatGrams', "FatGrams", 'CarbohydratesGrams', "CarbohydratesGrams",
+                'Quality', "Quality", 'CreatedAtUtc', "CreatedAtUtc")::text AS "Value" FROM "MealEntries" WHERE "Id" = {id}
             """).SingleAsync();
     }
 
     private static Task<string> SessionSnapshotAsync(NutriFlowDbContext context, Guid id)
     {
         return context.Database.SqlQuery<string>($"""
-            SELECT json_object('MessagesJson', MessagesJson, 'DraftJson', DraftJson, 'PreviewJson', PreviewJson,
-                'PreviewToken', PreviewToken, 'Status', Status, 'Purpose', Purpose,
-                'UpdatedAtUtc', UpdatedAtUtc, 'ConfirmedAtUtc', ConfirmedAtUtc) AS Value
-            FROM MealSessions WHERE Id = {id}
+            SELECT json_build_object('MessagesJson', "MessagesJson", 'DraftJson', "DraftJson", 'PreviewJson', "PreviewJson",
+                'PreviewToken', "PreviewToken", 'Status', "Status", 'Purpose', "Purpose",
+                'UpdatedAtUtc', "UpdatedAtUtc", 'ConfirmedAtUtc', "ConfirmedAtUtc")::text AS "Value"
+            FROM "MealSessions" WHERE "Id" = {id}
             """).SingleAsync();
     }
 
     private static Task<string> AdjustmentSnapshotAsync(NutriFlowDbContext context, int id)
     {
         return context.Database.SqlQuery<string>($"""
-            SELECT json_object('MealEntryId', MealEntryId, 'WeightInGrams', WeightInGrams,
-                'WeightQuality', WeightQuality, 'Revision', Revision, 'IsDeleted', IsDeleted,
-                'UpdatedAtUtc', UpdatedAtUtc) AS Value FROM MealEntryAdjustments WHERE MealEntryId = {id}
+            SELECT json_build_object('MealEntryId', "MealEntryId", 'WeightInGrams', "WeightInGrams",
+                'WeightQuality', "WeightQuality", 'Revision', "Revision", 'IsDeleted', "IsDeleted",
+                'UpdatedAtUtc', "UpdatedAtUtc")::text AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {id}
             """).SingleAsync();
     }
 
+    // name and operation are constants of these tests, never user input
+    private static async Task CreateRejectingTriggerAsync(NutriFlowDbContext context, string name, string operation)
+    {
+        string sql = $"""
+            CREATE FUNCTION "{name}"() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'adjustment {operation.ToLowerInvariant()} rejected'; END $$;
+            CREATE TRIGGER "{name}" BEFORE {operation} ON "MealEntryAdjustments"
+            FOR EACH ROW EXECUTE FUNCTION "{name}"();
+            """;
+        await context.Database.ExecuteSqlRawAsync(sql);
+    }
+
     private static Task<int> EntryCountAsync(NutriFlowDbContext context) =>
-        context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM MealEntries").SingleAsync();
+        context.Database.SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "MealEntries" """).SingleAsync();
 
     private static Task<int> AdjustmentCountAsync(NutriFlowDbContext context) =>
-        context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM MealEntryAdjustments").SingleAsync();
+        context.Database.SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "MealEntryAdjustments" """).SingleAsync();
 
     private static void AssertEntry(MealEntry expected, MealEntry actual)
     {

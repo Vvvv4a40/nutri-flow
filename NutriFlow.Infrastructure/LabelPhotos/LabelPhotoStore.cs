@@ -52,7 +52,7 @@ public sealed class LabelPhotoStore
         {
             FileName = fileName,
             UserId = _ownerId,
-            RegisteredAtUtc = DateTimeOffset.UtcNow
+            RegisteredAtUtc = DatabaseClock.UtcNow
         };
 
         try

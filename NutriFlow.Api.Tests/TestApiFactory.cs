@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Audio;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -18,7 +19,8 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     private readonly IMealParser? _parser;
     private readonly string _aiProvider;
     private readonly ISpeechTranscriber? _transcriber;
-    private readonly string? _databasePath;
+    private readonly string _connectionString;
+    private readonly PostgresTestDatabase? _ownedDatabase;
     private readonly string _environment;
     private readonly string? _labelPhotoPath;
 
@@ -28,7 +30,7 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         IMealParser? parser = null,
         string aiProvider = "Fake",
         ISpeechTranscriber? transcriber = null,
-        string? databasePath = null,
+        string? connectionString = null,
         string environment = "Development",
         string? labelPhotoPath = null)
     {
@@ -37,7 +39,9 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         _parser = parser;
         _aiProvider = aiProvider;
         _transcriber = transcriber;
-        _databasePath = databasePath;
+        // a factory without a given database gets its own and drops it on disposal
+        _ownedDatabase = connectionString is null ? new PostgresTestDatabase() : null;
+        _connectionString = connectionString ?? _ownedDatabase!.ConnectionString;
         _environment = environment;
         _labelPhotoPath = labelPhotoPath;
     }
@@ -53,9 +57,7 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
             logging.Services.AddSingleton<ILoggerProvider>(services =>
                 services.GetRequiredService<TestErrorLogProvider>());
         });
-        builder.UseSetting(
-            "Database:Path",
-            _databasePath ?? Path.Combine(_directoryPath, "nutriflow.db"));
+        builder.UseSetting("ConnectionStrings:NutriFlow", _connectionString);
         builder.UseSetting(
             "Database:ApplyMigrationsOnStartup",
             _applyMigrations.ToString());
@@ -92,7 +94,7 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        TestDatabasePool.Clear(_databasePath ?? Path.Combine(_directoryPath, "nutriflow.db"));
+        _ownedDatabase?.Dispose();
 
         if (Directory.Exists(_directoryPath))
         {

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -118,9 +119,7 @@ public sealed class MealSessionMessageIdempotencyApiTests
     [Fact]
     public async Task RetryAfterServerRestart_DoesNotAppendOrParseAgain()
     {
-        string databasePath = Path.Combine(
-            Path.GetTempPath(),
-            $"nutriflow-message-idempotency-{Guid.NewGuid():N}.db");
+        PostgresTestDatabase restartDatabase = new();
         CountingParser parser = new();
         string key = Guid.NewGuid().ToString("D");
         Guid sessionId;
@@ -128,7 +127,7 @@ public sealed class MealSessionMessageIdempotencyApiTests
         try
         {
             await using (TestApiFactory firstFactory = new(
-                databasePath: databasePath, parser: parser))
+                connectionString: restartDatabase.ConnectionString, parser: parser))
             {
                 using HttpClient client = firstFactory.CreateClient();
                 MealSessionResponse initial = await CreateSessionAsync(client);
@@ -139,7 +138,7 @@ public sealed class MealSessionMessageIdempotencyApiTests
             }
 
             await using (TestApiFactory secondFactory = new(
-                databasePath: databasePath, parser: parser))
+                connectionString: restartDatabase.ConnectionString, parser: parser))
             {
                 using HttpClient client = secondFactory.CreateClient();
                 using HttpResponseMessage repeated = await PostMessageAsync(
@@ -155,9 +154,7 @@ public sealed class MealSessionMessageIdempotencyApiTests
         }
         finally
         {
-            File.Delete(databasePath);
-            File.Delete($"{databasePath}-shm");
-            File.Delete($"{databasePath}-wal");
+            restartDatabase.Dispose();
         }
     }
 

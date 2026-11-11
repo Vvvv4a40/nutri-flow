@@ -31,7 +31,7 @@ public sealed class LabelPhotoStoreTests
             Assert.Equal(existingFilePath, Assert.Single(Directory.GetFiles(directoryPath)));
             Assert.Equal(existingContent, await File.ReadAllBytesAsync(existingFilePath));
             Assert.Equal(0, await context.Database.SqlQueryRaw<int>(
-                "SELECT COUNT(*) AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
+                "SELECT COUNT(*)::int AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
         }
         finally
         {
@@ -67,7 +67,7 @@ public sealed class LabelPhotoStoreTests
 
             Assert.Empty(Directory.GetFiles(directoryPath));
             Assert.Equal(0, await context.Database.SqlQueryRaw<int>(
-                "SELECT COUNT(*) AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
+                "SELECT COUNT(*)::int AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
         }
         finally
         {
@@ -108,7 +108,7 @@ public sealed class LabelPhotoStoreTests
                 await File.ReadAllBytesAsync(
                     Assert.Single(Directory.GetFiles(directoryPath))));
             Assert.Equal(1, await context.Database.SqlQueryRaw<int>(
-                "SELECT COUNT(*) AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
+                "SELECT COUNT(*)::int AS \"Value\" FROM \"LabelPhotos\"").SingleAsync());
         }
         finally
         {

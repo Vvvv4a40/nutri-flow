@@ -48,9 +48,11 @@ jobs:
       - name: Build Release
         run: dotnet build NutriFlow.sln --configuration Release --no-restore
 
+      # Testcontainers starts PostgreSQL from the compose.dev.yml image in the runner's Docker
       - name: Run tests
         run: dotnet test NutriFlow.sln --configuration Release --no-build --no-restore
 
+      # the script starts its own temporary PostgreSQL container
       - name: Verify standalone meal workflow
         shell: pwsh
         run: ./scripts/Test-MealWorkflow.ps1

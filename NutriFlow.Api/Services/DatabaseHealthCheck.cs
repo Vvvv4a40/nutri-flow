@@ -28,7 +28,7 @@ public sealed class DatabaseHealthCheck : IHealthCheck
             if (!await dbContext.Database.CanConnectAsync(cancellationToken))
             {
                 return HealthCheckResult.Unhealthy(
-                    "The SQLite database cannot be reached.");
+                    "The database cannot be reached.");
             }
 
             string[] pendingMigrations = (await dbContext.Database
@@ -38,7 +38,7 @@ public sealed class DatabaseHealthCheck : IHealthCheck
             return pendingMigrations.Length == 0
                 ? HealthCheckResult.Healthy()
                 : HealthCheckResult.Unhealthy(
-                    "The SQLite schema has pending migrations.",
+                    "The database schema has pending migrations.",
                     data: new Dictionary<string, object>
                     {
                         ["pendingMigrations"] = pendingMigrations
@@ -51,7 +51,7 @@ public sealed class DatabaseHealthCheck : IHealthCheck
         catch (Exception exception)
         {
             return HealthCheckResult.Unhealthy(
-                "The SQLite readiness check failed.",
+                "The database readiness check failed.",
                 exception);
         }
     }

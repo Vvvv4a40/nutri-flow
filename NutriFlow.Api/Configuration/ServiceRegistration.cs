@@ -80,26 +80,15 @@ internal static class ServiceRegistration
 
     private static void ConfigureStorage(WebApplicationBuilder builder)
     {
-        string? configuredDatabasePath = builder.Configuration["Database:Path"];
+        string? connectionString = builder.Configuration.GetConnectionString("NutriFlow");
 
-        if (string.IsNullOrWhiteSpace(configuredDatabasePath))
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
-            throw new InvalidOperationException("Database:Path must be configured.");
+            throw new InvalidOperationException("ConnectionStrings:NutriFlow must be configured.");
         }
 
-        string databasePath = Path.GetFullPath(
-            configuredDatabasePath,
-            builder.Environment.ContentRootPath);
-        string? databaseDirectory = Path.GetDirectoryName(databasePath);
-
-        if (databaseDirectory is not null)
-        {
-            Directory.CreateDirectory(databaseDirectory);
-        }
-
-        string connectionString = $"Data Source={databasePath}";
         builder.Services.AddDbContext<NutriFlowDbContext>(
-            options => options.UseSqlite(connectionString));
+            options => options.UseNpgsql(connectionString));
         builder.Services.AddScoped<LocalProductCatalog>();
         builder.Services.AddScoped<ProductLookupService>();
         builder.Services.AddScoped<MealSessionStore>();

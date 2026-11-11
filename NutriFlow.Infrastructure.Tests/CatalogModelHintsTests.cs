@@ -161,7 +161,7 @@ public sealed class CatalogModelHintsTests
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => catalog.CreateSelectionAliasAsync(int.MaxValue));
 
-        Assert.Equal(0, await context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM \"ProductAliases\"").SingleAsync());
+        Assert.Equal(0, await context.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"ProductAliases\"").SingleAsync());
     }
 
     [Fact]

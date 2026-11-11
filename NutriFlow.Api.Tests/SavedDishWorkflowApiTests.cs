@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -10,6 +9,7 @@ using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -134,20 +134,20 @@ public sealed class SavedDishWorkflowApiTests
     [Fact]
     public async Task ConfirmDish_AfterRestart_ReturnsSameSavedResult()
     {
-        string databasePath = Path.Combine(Path.GetTempPath(), $"nutriflow-saved-{Guid.NewGuid():N}.db");
+        PostgresTestDatabase restartDatabase = new();
         MealSessionResponse session;
         SavedDishResponse saved;
 
         try
         {
-            await using (TestApiFactory first = new(databasePath: databasePath))
+            await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = first.CreateClient();
                 session = await CreateSessionAsync(client, DishMessages);
                 saved = (await ConfirmAsync(client, session)).SavedDish!;
             }
 
-            await using (TestApiFactory second = new(databasePath: databasePath))
+            await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = second.CreateClient();
                 ConfirmMealSessionResponse repeated = await ConfirmAsync(client, session);
@@ -159,10 +159,7 @@ public sealed class SavedDishWorkflowApiTests
         }
         finally
         {
-            TestDatabasePool.Clear(databasePath);
-            File.Delete(databasePath);
-            File.Delete($"{databasePath}-wal");
-            File.Delete($"{databasePath}-shm");
+            restartDatabase.Dispose();
         }
     }
 
@@ -179,8 +176,8 @@ public sealed class SavedDishWorkflowApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             int changed = await database.Database.ExecuteSqlRawAsync("""
-                UPDATE Products SET Calories = '999', SourceName = 'Changed source'
-                WHERE Name = 'Демо-продукт A'
+                UPDATE "Products" SET "Calories" = 999, "SourceName" = 'Changed source'
+                WHERE "Name" = 'Демо-продукт A'
                 """);
             Assert.Equal(1, changed);
         }
@@ -342,13 +339,10 @@ public sealed class SavedDishWorkflowApiTests
             JsonSerializer.SerializeToUtf8Bytes(new { Messages = messages, MealDate })));
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        await using SqliteConnection connection = new(database.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "SELECT OriginalRequestHash FROM MealSessions WHERE Id = $id";
-        command.Parameters.AddWithValue("$id", session.Id.ToString().ToUpperInvariant());
 
-        Assert.Equal(originalHash, await command.ExecuteScalarAsync());
+        Assert.Equal(originalHash, await database.Database.SqlQuery<string>($"""
+            SELECT "OriginalRequestHash" AS "Value" FROM "MealSessions" WHERE "Id" = {session.Id}
+            """).SingleAsync());
         using HttpResponseMessage repeated = await PostSessionAsync(
             client, messages, MealSessionPurpose.Diary, key);
         Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
@@ -445,8 +439,8 @@ public sealed class SavedDishWorkflowApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await database.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO Users (Id, CreatedAtUtc, IsLegacyLocal, LegacyLabelPhotosImported)
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, 0, 0)
+                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
+                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
                 """);
             await AddTestProductAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
             await AddTestProductAsync(new LocalProductCatalog(database, foreignOwner));

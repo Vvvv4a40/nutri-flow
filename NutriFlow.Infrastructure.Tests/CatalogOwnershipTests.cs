@@ -1,5 +1,5 @@
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
@@ -376,7 +376,7 @@ public sealed class CatalogOwnershipTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         int sharedCount = await readContext.Database.SqlQuery<int>($"""
-            SELECT COUNT(*) AS "Value" FROM "Products"
+            SELECT COUNT(*)::int AS "Value" FROM "Products"
             WHERE "UserId" IS NULL AND "Barcode" = {Barcode}
             """).SingleAsync();
         Assert.Equal(1, sharedCount);
@@ -426,7 +426,7 @@ public sealed class CatalogOwnershipTests
         await using NutriFlowDbContext context = database.CreateContext();
         await CacheSharedAsync(new LocalProductCatalog(context, owner), CreateExternalProduct("Public milk", 61m));
 
-        SqliteException exception = await Assert.ThrowsAsync<SqliteException>(() =>
+        PostgresException exception = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "Products"
                     ("UserId", "Name", "NormalizedName", "Barcode", "Calories",
@@ -438,7 +438,7 @@ public sealed class CatalogOwnershipTests
                 FROM "Products" WHERE "UserId" IS NULL AND "Barcode" = {Barcode}
                 """));
 
-        Assert.Equal(19, exception.SqliteErrorCode);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, exception.SqlState);
     }
 
     [Fact]
@@ -450,7 +450,7 @@ public sealed class CatalogOwnershipTests
         await using NutriFlowDbContext context = database.CreateContext();
         await new LocalProductCatalog(context, owner).AddAsync(CreatePersonalProduct("Молоко", 60m));
 
-        SqliteException exception = await Assert.ThrowsAsync<SqliteException>(() =>
+        PostgresException exception = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "Products"
                     ("UserId", "Name", "NormalizedName", "Barcode", "Calories",
@@ -462,7 +462,7 @@ public sealed class CatalogOwnershipTests
                 FROM "Products" WHERE "UserId" = {owner} AND "Barcode" = {Barcode}
                 """));
 
-        Assert.Equal(19, exception.SqliteErrorCode);
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, exception.SqlState);
     }
 
     [Fact]
@@ -477,19 +477,19 @@ public sealed class CatalogOwnershipTests
         await catalog.AddAsync(CreatePersonalProduct("Молоко", 60m));
         await catalog.AddAliasByBarcodeAsync(Barcode, "Для каши");
 
-        SqliteException productException = await Assert.ThrowsAsync<SqliteException>(() =>
+        PostgresException productException = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE "Products" SET "UserId" = {missingOwner}
                 WHERE "UserId" = {owner} AND "Barcode" = {Barcode}
                 """));
-        SqliteException aliasException = await Assert.ThrowsAsync<SqliteException>(() =>
+        PostgresException aliasException = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE "ProductAliases" SET "UserId" = {missingOwner}
                 WHERE "UserId" = {owner}
                 """));
 
-        Assert.Equal(19, productException.SqliteErrorCode);
-        Assert.Equal(19, aliasException.SqliteErrorCode);
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, productException.SqlState);
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, aliasException.SqlState);
     }
 
     private static async Task<Guid> CreateOwnerAsync(TestDatabase database)

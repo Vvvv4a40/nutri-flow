@@ -11,9 +11,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
+using Npgsql;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Infrastructure.Ai;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -220,12 +222,13 @@ public sealed class ExternalServiceFailureApiTests
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), $"nutriflow-external-api-{Guid.NewGuid():N}");
         private readonly TestApiFactory _sourceFactory;
+        private readonly PostgresTestDatabase _database = new();
 
         public ExternalApiFixture(bool infiniteTimeout = false)
         {
             Directory.CreateDirectory(PhotoPath);
             _sourceFactory = new TestApiFactory(
-                seedDemoData: false, aiProvider: "Groq", databasePath: DatabasePath,
+                seedDemoData: false, aiProvider: "Groq", connectionString: _database.ConnectionString,
                 labelPhotoPath: PhotoPath, environment: "Production");
             Factory = _sourceFactory.WithWebHostBuilder(builder =>
             {
@@ -248,14 +251,15 @@ public sealed class ExternalServiceFailureApiTests
         public RecordingTransport Transport { get; } = new();
         public WebApplicationFactory<Program> Factory { get; }
         public HttpClient Client { get; }
-        public string DatabasePath => Path.Combine(_root, "nutriflow.db");
         public string PhotoPath => Path.Combine(_root, "label-photos");
 
         public async Task AssertStoragePathsAsync()
         {
             await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
             NutriFlowDbContext db = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-            Assert.Equal(DatabasePath, db.Database.GetDbConnection().DataSource);
+            Assert.Equal(
+                new NpgsqlConnectionStringBuilder(_database.ConnectionString).Database,
+                db.Database.GetDbConnection().Database);
             Assert.Equal(PhotoPath, scope.ServiceProvider.GetRequiredService<IConfiguration>()["Storage:LabelPhotosPath"]);
             Assert.Equal(_root, scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>().ContentRootPath);
         }
@@ -265,6 +269,7 @@ public sealed class ExternalServiceFailureApiTests
             Client.Dispose();
             await Factory.DisposeAsync();
             await _sourceFactory.DisposeAsync();
+            await _database.DisposeAsync();
             Directory.Delete(_root, recursive: true);
         }
     }

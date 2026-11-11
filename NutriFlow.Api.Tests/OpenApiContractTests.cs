@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -10,7 +11,8 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task OpenApi_ListsEveryOperationWithStableRouteMethodAndName()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         string[] expectedOperations =
@@ -66,7 +68,8 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task Capabilities_UsesTheSameRequiredCamelCaseFieldsInJsonAndOpenApi()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using HttpResponseMessage response = await client.GetAsync("/api/capabilities");
         await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
@@ -100,7 +103,8 @@ public sealed class OpenApiContractTests
     public async Task RequestEnums_UseReferencesToNamedStringMembers(
         string requestName, string propertyName, string enumName, string[] members)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
 
@@ -113,7 +117,8 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task SessionAndPreviewSchemas_PreserveIdentifiersDatesAndUnknownNutrition()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
 
@@ -145,7 +150,8 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task ConfirmationDiaryAndProductSchemas_KeepSnapshotsAndOptionalValuesDistinct()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
 
@@ -191,7 +197,8 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task LabelUpload_DescribesPhotoBinaryAndReviewableJsonInsteadOfCreatingAProduct()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         JsonElement operation = GetOperation(document, "/api/labels/analyze", "post");
@@ -227,7 +234,8 @@ public sealed class OpenApiContractTests
     [InlineData("HttpValidationProblemDetails")]
     public async Task ProblemSchemas_RequireTheMachineCode(string schemaName)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
 
@@ -241,9 +249,9 @@ public sealed class OpenApiContractTests
         using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json");
         await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
-        string databasePath = Assert.IsType<string>(factory.Services.GetRequiredService<IConfiguration>()["Database:Path"]);
-        Assert.True(Path.IsPathFullyQualified(databasePath));
-        Assert.False(File.Exists(databasePath));
+        string connectionString = Assert.IsType<string>(
+            factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:NutriFlow"]);
+        Assert.False(PostgresTestServer.DatabaseExists(connectionString));
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
 

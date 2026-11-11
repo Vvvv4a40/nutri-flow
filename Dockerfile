@@ -21,7 +21,6 @@ WORKDIR /app
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_HTTP_PORTS=8080 \
-    Database__Path=/data/nutriflow.db \
     Database__ApplyMigrationsOnStartup=true \
     Storage__LabelPhotosPath=/data/label-photos \
     Demo__SeedData=false

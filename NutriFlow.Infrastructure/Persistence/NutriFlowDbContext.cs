@@ -20,6 +20,15 @@ public sealed class NutriFlowDbContext : DbContext
     internal DbSet<LabelPhotoRecord> LabelPhotos => Set<LabelPhotoRecord>();
     internal DbSet<SavedDishRecord> SavedDishes => Set<SavedDishRecord>();
 
+    // the only owner until accounts arrive; the initial migration creates it
+    internal static readonly Guid LegacyLocalUserId = new("6f1d4c3e-2b7a-4f0e-9c58-1a2b3c4d5e6f");
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        // numeric without precision keeps every digit the domain computed; rounding happens only on display
+        configurationBuilder.Properties<decimal>().HaveColumnType("numeric");
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -28,11 +37,15 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("Users");
             entity.HasKey(user => user.Id);
-            entity.Property(user => user.CreatedAtUtc).HasColumnType("TEXT");
-            entity.Property(user => user.LegacyLabelPhotosImported).HasDefaultValue(false);
             entity.HasIndex(user => user.IsLegacyLocal)
                 .IsUnique()
-                .HasFilter("\"IsLegacyLocal\" = 1");
+                .HasFilter("\"IsLegacyLocal\" = TRUE");
+            entity.HasData(new UserRecord
+            {
+                Id = LegacyLocalUserId,
+                CreatedAtUtc = new DateTimeOffset(2026, 11, 11, 0, 0, 0, TimeSpan.Zero),
+                IsLegacyLocal = true
+            });
         });
 
         modelBuilder.Entity<LabelPhotoRecord>(entity =>
@@ -40,7 +53,6 @@ public sealed class NutriFlowDbContext : DbContext
             entity.ToTable("LabelPhotos");
             entity.HasKey(photo => photo.FileName);
             entity.Property(photo => photo.FileName).HasMaxLength(37);
-            entity.Property(photo => photo.RegisteredAtUtc).HasColumnType("TEXT");
             entity.HasOne<UserRecord>()
                 .WithMany()
                 .HasForeignKey(photo => photo.UserId)
@@ -71,15 +83,6 @@ public sealed class NutriFlowDbContext : DbContext
             entity.HasIndex(product => new { product.UserId, product.Barcode })
                 .IsUnique()
                 .HasFilter("\"UserId\" IS NOT NULL AND \"Barcode\" IS NOT NULL");
-
-            entity.Property(product => product.Calories)
-                .HasColumnType("TEXT");
-            entity.Property(product => product.ProteinGrams)
-                .HasColumnType("TEXT");
-            entity.Property(product => product.FatGrams)
-                .HasColumnType("TEXT");
-            entity.Property(product => product.CarbohydratesGrams)
-                .HasColumnType("TEXT");
 
             entity.Property(product => product.SourceKind)
                 .HasConversion<int>();
@@ -137,10 +140,6 @@ public sealed class NutriFlowDbContext : DbContext
             entity.Property(session => session.Purpose)
                 .HasConversion<int>()
                 .HasDefaultValue(MealSessionPurpose.Diary);
-            entity.Property(session => session.MealDate).HasColumnType("TEXT");
-            entity.Property(session => session.CreatedAtUtc).HasColumnType("TEXT");
-            entity.Property(session => session.UpdatedAtUtc).HasColumnType("TEXT");
-            entity.Property(session => session.ConfirmedAtUtc).HasColumnType("TEXT");
             entity.HasIndex(session => new
             {
                 session.UserId,
@@ -157,17 +156,10 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("MealEntries");
             entity.HasKey(entry => entry.Id);
+            // the server builds the name from an already checked dish name plus " — порция N", so it may exceed 200
             entity.Property(entry => entry.Name)
-                .HasMaxLength(200)
                 .IsRequired();
-            entity.Property(entry => entry.MealDate).HasColumnType("TEXT");
-            entity.Property(entry => entry.WeightInGrams).HasColumnType("TEXT");
-            entity.Property(entry => entry.Calories).HasColumnType("TEXT");
-            entity.Property(entry => entry.ProteinGrams).HasColumnType("TEXT");
-            entity.Property(entry => entry.FatGrams).HasColumnType("TEXT");
-            entity.Property(entry => entry.CarbohydratesGrams).HasColumnType("TEXT");
             entity.Property(entry => entry.Quality).HasConversion<int>();
-            entity.Property(entry => entry.CreatedAtUtc).HasColumnType("TEXT");
             entity.HasIndex(entry => new
             {
                 entry.MealSessionId,
@@ -188,9 +180,7 @@ public sealed class NutriFlowDbContext : DbContext
                 .WithOne(entry => entry.Adjustment)
                 .HasForeignKey<MealEntryAdjustmentRecord>(adjustment => adjustment.MealEntryId)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.Property(adjustment => adjustment.WeightInGrams).HasColumnType("TEXT");
             entity.Property(adjustment => adjustment.WeightQuality).HasConversion<int>();
-            entity.Property(adjustment => adjustment.UpdatedAtUtc).HasColumnType("TEXT");
         });
 
         modelBuilder.Entity<SavedDishRecord>(entity =>
@@ -213,13 +203,7 @@ public sealed class NutriFlowDbContext : DbContext
                 .HasMaxLength(200)
                 .IsRequired();
             entity.HasIndex(dish => new { dish.UserId, dish.NormalizedName }).IsUnique();
-            entity.Property(dish => dish.FinalWeightInGrams).HasColumnType("TEXT");
-            entity.Property(dish => dish.Calories).HasColumnType("TEXT");
-            entity.Property(dish => dish.ProteinGrams).HasColumnType("TEXT");
-            entity.Property(dish => dish.FatGrams).HasColumnType("TEXT");
-            entity.Property(dish => dish.CarbohydratesGrams).HasColumnType("TEXT");
             entity.Property(dish => dish.Quality).HasConversion<int>();
-            entity.Property(dish => dish.CreatedAtUtc).HasColumnType("TEXT");
         });
 
         modelBuilder.Entity<DailyGoalRecord>(entity =>
@@ -230,11 +214,6 @@ public sealed class NutriFlowDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(goal => goal.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
-            entity.Property(goal => goal.Date).HasColumnType("TEXT");
-            entity.Property(goal => goal.Calories).HasColumnType("TEXT");
-            entity.Property(goal => goal.ProteinGrams).HasColumnType("TEXT");
-            entity.Property(goal => goal.FatGrams).HasColumnType("TEXT");
-            entity.Property(goal => goal.CarbohydratesGrams).HasColumnType("TEXT");
         });
     }
 }

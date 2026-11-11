@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
 
@@ -223,8 +224,10 @@ public sealed class SavedDishStoreTests
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
         await context.Database.ExecuteSqlRawAsync("""
+            CREATE FUNCTION "RejectSavedDish"() RETURNS trigger LANGUAGE plpgsql AS
+            $$ BEGIN RAISE EXCEPTION 'saved dish insert rejected'; END $$;
             CREATE TRIGGER "RejectSavedDish" BEFORE INSERT ON "SavedDishes"
-            BEGIN SELECT RAISE(ABORT, 'saved dish insert rejected'); END;
+            FOR EACH ROW EXECUTE FUNCTION "RejectSavedDish"();
             """);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ConfirmAsync(new SavedDishStore(context), session.Id));
@@ -290,7 +293,7 @@ public sealed class SavedDishStoreTests
         await ConfirmAsync(new SavedDishStore(context), session.Id);
         Guid duplicateId = Guid.NewGuid();
 
-        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+        PostgresException duplicate = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "SavedDishes"
                     ("Id", "UserId", "SourceSessionId", "Name", "NormalizedName", "FinalWeightInGrams",
@@ -299,10 +302,12 @@ public sealed class SavedDishStoreTests
                     "Calories", "ProteinGrams", "FatGrams", "CarbohydratesGrams", "Quality", "CreatedAtUtc"
                 FROM "SavedDishes" WHERE "SourceSessionId" = {session.Id}
                 """));
-        await Assert.ThrowsAsync<Microsoft.Data.Sqlite.SqliteException>(() =>
+        PostgresException deletion = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
                 DELETE FROM "MealSessions" WHERE "Id" = {session.Id}
                 """));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, deletion.SqlState);
         Assert.Equal(1, await CountAsync(context, "SavedDishes"));
         Assert.NotNull(await new MealSessionStore(context).FindAsync(session.Id));
     }
@@ -466,9 +471,9 @@ public sealed class SavedDishStoreTests
     {
         string query = table switch
         {
-            "SavedDishes" => "SELECT COUNT(*) AS Value FROM \"SavedDishes\"",
-            "Products" => "SELECT COUNT(*) AS Value FROM \"Products\"",
-            "MealEntries" => "SELECT COUNT(*) AS Value FROM \"MealEntries\"",
+            "SavedDishes" => "SELECT COUNT(*)::int AS \"Value\" FROM \"SavedDishes\"",
+            "Products" => "SELECT COUNT(*)::int AS \"Value\" FROM \"Products\"",
+            "MealEntries" => "SELECT COUNT(*)::int AS \"Value\" FROM \"MealEntries\"",
             _ => throw new ArgumentOutOfRangeException(nameof(table))
         };
         return context.Database.SqlQueryRaw<int>(query).SingleAsync();

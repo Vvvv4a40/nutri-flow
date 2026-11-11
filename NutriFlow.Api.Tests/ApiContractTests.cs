@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -290,13 +291,13 @@ public sealed class ApiContractTests
     public async Task SessionAndDiary_SurviveServerRestartAndConfirmationRetry()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("nutriflow-api-restart-");
-        string databasePath = Path.Combine(directory.FullName, "nutriflow.db");
+        PostgresTestDatabase restartDatabase = new();
         Guid sessionId;
         string previewToken;
 
         try
         {
-            await using (TestApiFactory first = new(databasePath: databasePath))
+            await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = first.CreateClient();
                 using HttpResponseMessage goal = await client.PutAsJsonAsync(
@@ -308,7 +309,7 @@ public sealed class ApiContractTests
                 Assert.Empty((await ReadProgressAsync(client)).Entries);
             }
 
-            await using (TestApiFactory second = new(databasePath: databasePath))
+            await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = second.CreateClient();
                 MealSessionResponse restored = await ReadSessionAsync(client, sessionId);
@@ -320,7 +321,7 @@ public sealed class ApiContractTests
                 Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
             }
 
-            await using (TestApiFactory third = new(databasePath: databasePath))
+            await using (TestApiFactory third = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = third.CreateClient();
                 using HttpResponseMessage repeated = await client.PostAsJsonAsync(
@@ -340,6 +341,7 @@ public sealed class ApiContractTests
         }
         finally
         {
+            restartDatabase.Dispose();
             directory.Delete(recursive: true);
         }
     }

@@ -405,7 +405,7 @@ public sealed class ManualMealApiTests
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        return await database.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM \"ProductAliases\"").SingleAsync();
+        return await database.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"ProductAliases\"").SingleAsync();
     }
 
     private static async Task AssertProblemAsync(TestApiFactory factory, HttpResponseMessage response, HttpStatusCode status, string code)

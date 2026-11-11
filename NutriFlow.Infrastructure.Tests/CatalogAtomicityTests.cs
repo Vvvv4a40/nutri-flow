@@ -25,7 +25,7 @@ public sealed class CatalogAtomicityTests
             cancelSave ? cancellation : null);
         DbContextOptions<NutriFlowDbContext> options =
             new DbContextOptionsBuilder<NutriFlowDbContext>()
-                .UseSqlite(initialContext.Database.GetDbConnection().ConnectionString)
+                .UseNpgsql(database.ConnectionString)
                 .AddInterceptors(interceptor)
                 .Options;
         await using NutriFlowDbContext context = new NutriFlowDbContext(options);
@@ -73,6 +73,50 @@ public sealed class CatalogAtomicityTests
     }
 
     [Fact]
+    public async Task AddAsync_SameAliasAddedInParallel_StillCommitsUpgrade()
+    {
+        await using TestDatabase database = new TestDatabase();
+        Product original = CreateProduct("Original milk", 61m, DataQuality.Estimated);
+        Product reviewed = CreateProduct("Reviewed milk", 60m, DataQuality.Verified);
+        await using (NutriFlowDbContext setup = database.CreateContext())
+        {
+            await new LocalProductCatalog(setup).AddAsync(original);
+        }
+
+        // a plain insert does not wait for the upgrade: its foreign key lock is compatible with the update lock
+        BeforeAliasSaveInterceptor interceptor = new(async cancellationToken =>
+        {
+            await using NutriFlowDbContext parallel = database.CreateContext();
+            await parallel.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "ProductAliases" ("UserId", "ProductId", "Name", "NormalizedName")
+                SELECT u."Id", p."Id", 'Original milk', 'ORIGINAL MILK'
+                FROM "Users" u CROSS JOIN "Products" p
+                WHERE u."IsLegacyLocal" AND p."Barcode" = '12345678'
+                """, cancellationToken);
+        });
+        DbContextOptions<NutriFlowDbContext> options =
+            new DbContextOptionsBuilder<NutriFlowDbContext>()
+                .UseNpgsql(database.ConnectionString)
+                .AddInterceptors(interceptor)
+                .Options;
+        await using NutriFlowDbContext context = new NutriFlowDbContext(options);
+        LocalProductCatalog catalog = new LocalProductCatalog(context);
+
+        Assert.True(await catalog.AddAsync(reviewed).WaitAsync(TimeSpan.FromSeconds(20)));
+
+        Assert.True(interceptor.Executed);
+        Assert.Null(context.Database.CurrentTransaction);
+        await using NutriFlowDbContext readContext = database.CreateContext();
+        LocalProductCatalog readCatalog = new LocalProductCatalog(readContext);
+        Product upgraded = Assert.IsType<Product>(await readCatalog.FindByBarcodeAsync(reviewed.Barcode!));
+        Assert.Equal(reviewed.Name, upgraded.Name);
+        Assert.Equal(DataQuality.Verified, upgraded.Source.Quality);
+        Assert.Equal(reviewed.Name, Assert.Single(await readCatalog.FindByNameAsync(original.Name)).Name);
+        Assert.Equal(1, await readContext.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*)::int AS \"Value\" FROM \"ProductAliases\"").SingleAsync());
+    }
+
+    [Fact]
     public async Task AddAsync_RepeatedRenames_PreservesExistingAliasesWithoutDuplicates()
     {
         await using TestDatabase database = new TestDatabase();
@@ -114,7 +158,7 @@ public sealed class CatalogAtomicityTests
             });
         DbContextOptions<NutriFlowDbContext> options =
             new DbContextOptionsBuilder<NutriFlowDbContext>()
-                .UseSqlite(concurrentContext.Database.GetDbConnection().ConnectionString)
+                .UseNpgsql(database.ConnectionString)
                 .AddInterceptors(interceptor)
                 .Options;
         await using NutriFlowDbContext context = new NutriFlowDbContext(options);
@@ -138,6 +182,26 @@ public sealed class CatalogAtomicityTests
             new NutritionValues(calories, 3m, 3.2m, 4.7m),
             new NutritionSource(NutritionSourceKind.ManualInput, quality, "Test input"),
             "12345678");
+    }
+
+    private sealed class BeforeAliasSaveInterceptor(Func<CancellationToken, Task> callback) : SaveChangesInterceptor
+    {
+        public bool Executed { get; private set; }
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Executed && eventData.Context!.ChangeTracker.Entries().Any(entry =>
+                    entry.State == EntityState.Added && entry.Metadata.GetTableName() == "ProductAliases"))
+            {
+                Executed = true;
+                await callback(cancellationToken);
+            }
+
+            return result;
+        }
     }
 
     private sealed class AliasSaveFailureInterceptor : SaveChangesInterceptor

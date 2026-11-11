@@ -47,7 +47,7 @@ internal static class ApiTestAssertions
         {
             await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
             NutriFlowDbContext db = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-            description.AppendLine($"Database: {db.Database.GetDbConnection().DataSource}");
+            description.AppendLine($"Database: {db.Database.GetDbConnection().Database}");
             description.AppendLine($"Content root: {scope.ServiceProvider.GetRequiredService<IWebHostEnvironment>().ContentRootPath}");
         }
         catch (Exception exception)

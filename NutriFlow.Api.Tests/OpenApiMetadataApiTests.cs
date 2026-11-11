@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Infrastructure.LabelPhotos;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -16,7 +17,8 @@ public sealed class OpenApiMetadataApiTests
     [Fact]
     public async Task ConfirmationConflict_DescribesReviewOutcomeAndProblemDetails()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         JsonElement content = GetOperation(document, "/api/meal-sessions/{id}/confirm", "post")
@@ -34,7 +36,8 @@ public sealed class OpenApiMetadataApiTests
     [InlineData("206")]
     public async Task LabelPhotoResponse_DescribesEachImageMediaTypeAsBinary(string status)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         JsonElement content = GetOperation(document, "/api/label-photos/{fileName}", "get")
@@ -75,7 +78,8 @@ public sealed class OpenApiMetadataApiTests
         Assert.True(response.Headers.CacheControl?.Private);
         Assert.True(response.Headers.CacheControl?.NoStore);
 
-        await using TestApiFactory documentFactory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory documentFactory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient documentClient = documentFactory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(documentFactory, documentClient);
         JsonElement rangeResponse = GetOperation(document, "/api/label-photos/{fileName}", "get")
@@ -89,7 +93,8 @@ public sealed class OpenApiMetadataApiTests
     [InlineData("/api/products/aliases")]
     public async Task JsonOnlyRequest_DescribesItsActualUnsupportedMediaTypeProblem(string path)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false, environment: "Production");
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false, environment: "Production",
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using StringContent body = new("{}", Encoding.UTF8, "text/plain");
         using HttpResponseMessage response = await client.PostAsync(path, body);
@@ -98,7 +103,8 @@ public sealed class OpenApiMetadataApiTests
         using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(415, problem.RootElement.GetProperty("status").GetInt32());
 
-        await using TestApiFactory documentFactory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory documentFactory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient documentClient = documentFactory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(documentFactory, documentClient);
         JsonElement schema = GetOperation(document, path, "post").GetProperty("responses")
@@ -113,7 +119,8 @@ public sealed class OpenApiMetadataApiTests
     public async Task StringEnumDefault_MatchesTheRequestJsonFormat(
         string requestName, string propertyName, string enumName, string defaultValue)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         JsonElement property = GetSchema(document, requestName).GetProperty("properties").GetProperty(propertyName);
@@ -139,7 +146,8 @@ public sealed class OpenApiMetadataApiTests
     [Fact]
     public async Task ResponseDecimals_DescribeNumericValuesAndNullWithoutStringPatterns()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         (string Schema, string[] Properties, bool Nullable)[] responseFields =
@@ -169,7 +177,8 @@ public sealed class OpenApiMetadataApiTests
     [Fact]
     public async Task RequestDecimals_AreNumbersOnlyAndWeightsStayNullable()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
+        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
         using HttpClient client = factory.CreateClient();
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
 
@@ -284,9 +293,9 @@ public sealed class OpenApiMetadataApiTests
 
     private static void AssertDatabaseWasNotCreated(TestApiFactory factory)
     {
-        string databasePath = Assert.IsType<string>(factory.Services.GetRequiredService<IConfiguration>()["Database:Path"]);
-        Assert.True(Path.IsPathFullyQualified(databasePath));
-        Assert.False(File.Exists(databasePath));
+        string connectionString = Assert.IsType<string>(
+            factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:NutriFlow"]);
+        Assert.False(PostgresTestServer.DatabaseExists(connectionString));
     }
 
     private static JsonElement GetOperation(JsonDocument document, string path, string method) =>

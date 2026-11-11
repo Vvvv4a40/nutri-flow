@@ -1,8 +1,8 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,10 +44,10 @@ public sealed class LabelPhotoOwnershipApiTests
         Assert.Equal(content, await photo.Content.ReadAsByteArrayAsync());
         AssertPrivateCache(photo);
         Assert.Equal(1, await ReadScalarAsync(factory, """
-            SELECT COUNT(*) FROM LabelPhotos p
-            JOIN Users u ON u.Id = p.UserId WHERE u.IsLegacyLocal = 1
+            SELECT COUNT(*) FROM "LabelPhotos" p
+            JOIN "Users" u ON u."Id" = p."UserId" WHERE u."IsLegacyLocal"
             """));
-        Assert.Equal(0, await ReadScalarAsync(factory, "SELECT COUNT(*) FROM Products"));
+        Assert.Equal(0, await ReadScalarAsync(factory, """SELECT COUNT(*) FROM "Products" """));
     }
 
     [Theory]
@@ -116,7 +116,7 @@ public sealed class LabelPhotoOwnershipApiTests
         Guid foreignOwner = await AddForeignOwnerAsync(factory);
         string foreignReference = await SavePhotoAsync(
             factory, CreatePhotoContent("image/png"), "image/png", foreignOwner);
-        string before = await ReadRowsSnapshotAsync(factory, "SELECT * FROM Products ORDER BY Id");
+        string before = await ReadRowsSnapshotAsync(factory, """SELECT * FROM "Products" ORDER BY "Id" """);
 
         using HttpResponseMessage foreign = await client.PostAsJsonAsync(
             "/api/products/from-label", CreateProductRequest(foreignReference));
@@ -133,8 +133,8 @@ public sealed class LabelPhotoOwnershipApiTests
         Assert.Equal(
             foreignProblem.RootElement.GetProperty("errors").GetRawText(),
             unknownProblem.RootElement.GetProperty("errors").GetRawText());
-        Assert.Equal(before, await ReadRowsSnapshotAsync(factory, "SELECT * FROM Products ORDER BY Id"));
-        Assert.Equal(0, await ReadScalarAsync(factory, "SELECT COUNT(*) FROM ProductAliases"));
+        Assert.Equal(before, await ReadRowsSnapshotAsync(factory, """SELECT * FROM "Products" ORDER BY "Id" """));
+        Assert.Equal(0, await ReadScalarAsync(factory, """SELECT COUNT(*) FROM "ProductAliases" """));
     }
 
     [Fact]
@@ -172,102 +172,27 @@ public sealed class LabelPhotoOwnershipApiTests
     }
 
     [Fact]
-    public async Task StartupMigration_RegistersLegacyPhotoOnceAndPreservesProductReference()
+    public async Task Startup_DoesNotClaimPhotoFilesWithoutMetadata()
     {
-        await using TemporaryPhotoDatabase files = new();
-        byte[] content = CreatePhotoContent("image/png");
-        string legacyFileName = $"{Guid.NewGuid():N}.png";
-        string legacyReference = $"label-photo:{legacyFileName}";
-        await File.WriteAllBytesAsync(Path.Combine(files.PhotoPath, legacyFileName), content);
-
-        await using (NutriFlowDbContext dbContext = files.CreateContext())
-        {
-            await dbContext.Database.MigrateAsync("20261004175726_AddProductOwnership");
-            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO Products
-                    (Name, NormalizedName, Calories, ProteinGrams, FatGrams,
-                     CarbohydratesGrams, SourceKind, SourceQuality, SourceName,
-                     SourceReference, Barcode, UserId)
-                SELECT {"Старая этикетка"}, {"СТАРАЯ ЭТИКЕТКА"}, {"121"}, {"17"}, {"5"},
-                    {"3"}, {(int)NutritionSourceKind.LabelPhoto}, {(int)DataQuality.Verified},
-                    {"Reviewed nutrition label"}, {legacyReference}, NULL, Id
-                FROM Users WHERE IsLegacyLocal = 1
-                """);
-        }
-
-        await using (TestApiFactory factory = new(
-                         seedDemoData: false,
-                         databasePath: files.DatabasePath,
-                         labelPhotoPath: files.PhotoPath))
-        {
-            using HttpClient client = factory.CreateClient();
-            using HttpResponseMessage photo = await client.GetAsync(GetPhotoUrl(legacyReference));
-            ProductResponse[]? products = await client.GetFromJsonAsync<ProductResponse[]>(
-                $"/api/products?name={Uri.EscapeDataString("Старая этикетка")}");
-
-            Assert.Equal(HttpStatusCode.OK, photo.StatusCode);
-            Assert.Equal(content, await photo.Content.ReadAsByteArrayAsync());
-            ProductResponse product = Assert.Single(Assert.IsType<ProductResponse[]>(products));
-            Assert.Equal(legacyReference, product.SourceReference);
-            Assert.Equal("LabelPhoto", product.SourceKind);
-            Assert.Equal("Verified", product.DataQuality);
-            Assert.Equal(121m, product.Calories);
-            Assert.Equal(1, await ReadScalarAsync(factory, "SELECT COUNT(*) FROM LabelPhotos"));
-            Assert.Equal(1, await ReadScalarAsync(factory,
-                "SELECT LegacyLabelPhotosImported FROM Users WHERE IsLegacyLocal = 1"));
-        }
-
-        string orphanFileName = $"{Guid.NewGuid():N}.png";
-        await File.WriteAllBytesAsync(Path.Combine(files.PhotoPath, orphanFileName), content);
-
-        await using (TestApiFactory restarted = new(
-                         seedDemoData: false,
-                         databasePath: files.DatabasePath,
-                         labelPhotoPath: files.PhotoPath))
-        {
-            using HttpClient client = restarted.CreateClient();
-            using HttpResponseMessage legacy = await client.GetAsync(GetPhotoUrl(legacyReference));
-            using HttpResponseMessage orphan = await client.GetAsync(
-                GetPhotoUrl($"label-photo:{orphanFileName}"));
-
-            Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
-            Assert.Equal(content, await legacy.Content.ReadAsByteArrayAsync());
-            Assert.Equal(HttpStatusCode.NotFound, orphan.StatusCode);
-            Assert.Equal(1, await ReadScalarAsync(restarted, "SELECT COUNT(*) FROM LabelPhotos"));
-        }
-
-        Assert.Equal(content, await File.ReadAllBytesAsync(
-            Path.Combine(files.PhotoPath, legacyFileName)));
-        Assert.Equal(content, await File.ReadAllBytesAsync(
-            Path.Combine(files.PhotoPath, orphanFileName)));
-    }
-
-    [Fact]
-    public async Task StartupWithoutMigrations_DoesNotImportUnregisteredFiles()
-    {
-        await using TemporaryPhotoDatabase files = new();
+        string photoPath = Path.Combine(Path.GetTempPath(), $"nutriflow-label-photo-api-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(photoPath);
         string fileName = $"{Guid.NewGuid():N}.png";
-        await File.WriteAllBytesAsync(
-            Path.Combine(files.PhotoPath, fileName), CreatePhotoContent("image/png"));
-        await using (NutriFlowDbContext dbContext = files.CreateContext())
+        await File.WriteAllBytesAsync(Path.Combine(photoPath, fileName), CreatePhotoContent("image/png"));
+
+        try
         {
-            await dbContext.Database.MigrateAsync();
+            await using TestApiFactory factory = new(seedDemoData: false, labelPhotoPath: photoPath);
+            using HttpClient client = factory.CreateClient();
+            using HttpResponseMessage response = await client.GetAsync(GetPhotoUrl($"label-photo:{fileName}"));
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(0, await ReadScalarAsync(factory, """SELECT COUNT(*) FROM "LabelPhotos" """));
+            Assert.True(File.Exists(Path.Combine(photoPath, fileName)));
         }
-
-        await using TestApiFactory factory = new(
-            applyMigrations: false,
-            seedDemoData: false,
-            databasePath: files.DatabasePath,
-            labelPhotoPath: files.PhotoPath);
-        using HttpClient client = factory.CreateClient();
-        using HttpResponseMessage response = await client.GetAsync(
-            GetPhotoUrl($"label-photo:{fileName}"));
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal(0, await ReadScalarAsync(factory, "SELECT COUNT(*) FROM LabelPhotos"));
-        Assert.Equal(0, await ReadScalarAsync(factory,
-            "SELECT LegacyLabelPhotosImported FROM Users WHERE IsLegacyLocal = 1"));
-        Assert.True(File.Exists(Path.Combine(files.PhotoPath, fileName)));
+        finally
+        {
+            Directory.Delete(photoPath, recursive: true);
+        }
     }
 
     private static async Task<string> SavePhotoAsync(
@@ -297,8 +222,8 @@ public sealed class LabelPhotoOwnershipApiTests
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO Users (Id, CreatedAtUtc, IsLegacyLocal, LegacyLabelPhotosImported)
-            VALUES ({ownerId}, {DateTimeOffset.UtcNow}, 0, 0)
+            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
+            VALUES ({ownerId}, {DateTimeOffset.UtcNow}, FALSE)
             """);
         return ownerId;
     }
@@ -315,9 +240,9 @@ public sealed class LabelPhotoOwnershipApiTests
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        await using SqliteConnection connection = new(dbContext.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using SqliteCommand command = connection.CreateCommand();
+        DbConnection connection = dbContext.Database.GetDbConnection();
+        await dbContext.Database.OpenConnectionAsync();
+        await using DbCommand command = connection.CreateCommand();
         command.CommandText = sql;
         return Convert.ToInt64(await command.ExecuteScalarAsync());
     }
@@ -326,11 +251,11 @@ public sealed class LabelPhotoOwnershipApiTests
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        await using SqliteConnection connection = new(dbContext.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using SqliteCommand command = connection.CreateCommand();
+        DbConnection connection = dbContext.Database.GetDbConnection();
+        await dbContext.Database.OpenConnectionAsync();
+        await using DbCommand command = connection.CreateCommand();
         command.CommandText = sql;
-        await using SqliteDataReader reader = await command.ExecuteReaderAsync();
+        await using DbDataReader reader = await command.ExecuteReaderAsync();
         List<object[]> rows = new();
 
         while (await reader.ReadAsync())
@@ -380,33 +305,6 @@ public sealed class LabelPhotoOwnershipApiTests
         };
     }
 
-    private sealed class TemporaryPhotoDatabase : IAsyncDisposable
-    {
-        private readonly string _directoryPath = Path.Combine(
-            Path.GetTempPath(), $"nutriflow-label-photo-api-{Guid.NewGuid():N}");
-
-        public TemporaryPhotoDatabase()
-        {
-            Directory.CreateDirectory(PhotoPath);
-        }
-
-        public string DatabasePath => Path.Combine(_directoryPath, "nutriflow.db");
-        public string PhotoPath => Path.Combine(_directoryPath, "label-photos");
-
-        public NutriFlowDbContext CreateContext()
-        {
-            return new NutriFlowDbContext(new DbContextOptionsBuilder<NutriFlowDbContext>()
-                .UseSqlite($"Data Source={DatabasePath}")
-                .Options);
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            TestDatabasePool.Clear(DatabasePath);
-            Directory.Delete(_directoryPath, recursive: true);
-            return ValueTask.CompletedTask;
-        }
-    }
 
     private sealed class StaticLabelReader : INutritionLabelReader
     {

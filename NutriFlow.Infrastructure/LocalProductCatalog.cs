@@ -115,7 +115,7 @@ public sealed class LocalProductCatalog
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
         {
             _dbContext.Entry(addedAlias).State = EntityState.Detached;
             bool aliasWasAddedConcurrently = await _dbContext.ProductAliases
@@ -438,7 +438,8 @@ public sealed class LocalProductCatalog
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException) when (product.Barcode is not null)
+        catch (DbUpdateException exception)
+            when (product.Barcode is not null && DatabaseErrors.IsUniqueViolation(exception))
         {
             _dbContext.Entry(addedRecord).State = EntityState.Detached;
 
@@ -611,7 +612,18 @@ public sealed class LocalProductCatalog
                 };
                 _dbContext.ProductAliases.Add(addedAlias);
 
-                await _dbContext.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await _dbContext.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
+                {
+                    // a parallel request added the same alias after the check above; the old name stays findable.
+                    // Inside a transaction SaveChanges works from its own savepoint and has rolled back to it,
+                    // so the transaction is still usable and the upgrade can be committed
+                    _dbContext.Entry(addedAlias).State = EntityState.Detached;
+                    addedAlias = null;
+                }
             }
 
             await transaction.CommitAsync(cancellationToken);

@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace NutriFlow.Api.Tests;
 
@@ -24,7 +24,7 @@ internal sealed class TestErrorLogProvider : ILoggerProvider
             description.AppendLine(entry.Exception?.ToString() ?? "No exception was attached.");
             if (entry.Exception is not null)
             {
-                AppendSqliteCodes(description, entry.Exception);
+                AppendSqlStates(description, entry.Exception);
             }
         }
 
@@ -35,23 +35,23 @@ internal sealed class TestErrorLogProvider : ILoggerProvider
     {
     }
 
-    private static void AppendSqliteCodes(StringBuilder description, Exception exception)
+    private static void AppendSqlStates(StringBuilder description, Exception exception)
     {
-        if (exception is SqliteException sqlite)
+        if (exception is PostgresException postgres)
         {
-            description.AppendLine($"SqliteErrorCode: {sqlite.SqliteErrorCode}; SqliteExtendedErrorCode: {sqlite.SqliteExtendedErrorCode}");
+            description.AppendLine($"SqlState: {postgres.SqlState}");
         }
 
         if (exception is AggregateException aggregate)
         {
             foreach (Exception inner in aggregate.InnerExceptions)
             {
-                AppendSqliteCodes(description, inner);
+                AppendSqlStates(description, inner);
             }
         }
         else if (exception.InnerException is not null)
         {
-            AppendSqliteCodes(description, exception.InnerException);
+            AppendSqlStates(description, exception.InnerException);
         }
     }
 

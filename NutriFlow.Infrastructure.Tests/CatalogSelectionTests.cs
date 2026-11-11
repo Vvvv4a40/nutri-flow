@@ -181,7 +181,7 @@ public sealed class CatalogSelectionTests
     }
 
     private static Task<int> AliasCountAsync(NutriFlowDbContext context) =>
-        context.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS \"Value\" FROM \"ProductAliases\"").SingleAsync();
+        context.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"ProductAliases\"").SingleAsync();
 
     private sealed class StubExternalProductProvider(Product product) : IExternalProductProvider
     {

@@ -1,6 +1,5 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
@@ -103,7 +102,7 @@ public sealed class MealSessionStore
             return (created, true);
         }
         catch (DbUpdateException exception)
-            when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+            when (DatabaseErrors.IsUniqueViolation(exception))
         {
             StoredMealSession? existing = await FindByIdempotencyKeyAsync(
                 idempotencyKey,
@@ -167,7 +166,7 @@ public sealed class MealSessionStore
         string? messageRequestHashesJson = messageRequestHashes is null
             ? null
             : SerializeMessageRequestHashes(messageRequestHashes);
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
         int updatedCount = await _dbContext.MealSessions
             .Where(session =>
                 session.Id == id &&
@@ -213,7 +212,7 @@ public sealed class MealSessionStore
         ValidatePreview(previewJson, previewToken);
         ValidateEditableStatus(status);
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
         int updatedCount = await _dbContext.MealSessions
             .Where(session =>
                 session.Id == id &&
@@ -264,7 +263,7 @@ public sealed class MealSessionStore
             throw new ArgumentOutOfRangeException(nameof(purpose));
         }
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
         MealSessionRecord record = new MealSessionRecord
         {
             Id = Guid.NewGuid(),

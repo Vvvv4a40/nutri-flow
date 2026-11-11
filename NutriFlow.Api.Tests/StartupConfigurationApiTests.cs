@@ -2,13 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -43,6 +43,7 @@ public sealed class StartupConfigurationApiTests
         Assert.Contains("Ai:Provider", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(UnrelatedKey, exception.ToString(), StringComparison.Ordinal);
         Assert.False(Directory.Exists(factory.DirectoryPath));
+        Assert.False(factory.DatabaseExists);
     }
 
     [Theory]
@@ -58,6 +59,7 @@ public sealed class StartupConfigurationApiTests
         Assert.Contains("Unsupported AI provider", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(UnrelatedKey, exception.ToString(), StringComparison.Ordinal);
         Assert.False(Directory.Exists(factory.DirectoryPath));
+        Assert.False(factory.DatabaseExists);
     }
 
     [Theory]
@@ -74,6 +76,7 @@ public sealed class StartupConfigurationApiTests
         Assert.Contains($"Ai:{provider}:ApiKey", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(UnrelatedKey, exception.ToString(), StringComparison.Ordinal);
         Assert.False(Directory.Exists(factory.DirectoryPath));
+        Assert.False(factory.DatabaseExists);
     }
 
     [Theory]
@@ -111,6 +114,7 @@ public sealed class StartupConfigurationApiTests
 
         Assert.Contains("Demo:SeedData", exception.Message, StringComparison.Ordinal);
         Assert.False(Directory.Exists(factory.DirectoryPath));
+        Assert.False(factory.DatabaseExists);
     }
 
     [Fact]
@@ -148,6 +152,7 @@ public sealed class StartupConfigurationApiTests
         private readonly bool? _seedDemoData;
         private readonly string? _apiKey;
         private readonly string? _seedDemoDataValue;
+        private readonly string _connectionString = PostgresTestServer.MissingDatabaseConnectionString();
         private readonly string _contentRootPath = Path.Combine(
             Path.GetTempPath(), $"nutriflow-startup-{Guid.NewGuid():N}");
         private int _externalRequestCount;
@@ -167,6 +172,8 @@ public sealed class StartupConfigurationApiTests
         }
 
         public string DirectoryPath => Path.Combine(_contentRootPath, "data");
+        // the database does not exist until a successful start creates and migrates it
+        public bool DatabaseExists => PostgresTestServer.DatabaseExists(_connectionString);
         public int ExternalRequestCount => Volatile.Read(ref _externalRequestCount);
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -198,7 +205,7 @@ public sealed class StartupConfigurationApiTests
                     () => Interlocked.Increment(ref _externalRequestCount)))));
             Dictionary<string, string?> overrides = new()
             {
-                ["Database:Path"] = Path.Combine(DirectoryPath, "nutriflow.db"),
+                ["ConnectionStrings:NutriFlow"] = _connectionString,
                 ["Storage:LabelPhotosPath"] = Path.Combine(DirectoryPath, "label-photos"),
                 ["Database:ApplyMigrationsOnStartup"] = "true",
                 ["Ai:Provider"] = configuration["Ai:Provider"] ?? "",
@@ -251,26 +258,19 @@ public sealed class StartupConfigurationApiTests
             Assert.Equal(typeof(StartupConfigurationApiTests).Assembly.GetName().Name, environment.ApplicationName);
             await using AsyncServiceScope scope = Services.CreateAsyncScope();
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-            Assert.Equal(Path.Combine(DirectoryPath, "nutriflow.db"),
-                new SqliteConnectionStringBuilder(database.Database.GetConnectionString()).DataSource);
+            Assert.Equal(new Npgsql.NpgsqlConnectionStringBuilder(_connectionString).Database,
+                database.Database.GetDbConnection().Database);
             Assert.Equal(Path.Combine(DirectoryPath, "label-photos"),
                 Services.GetRequiredService<IConfiguration>()["Storage:LabelPhotosPath"]);
-            await using SqliteConnection connection = new(new SqliteConnectionStringBuilder
-            {
-                DataSource = Path.Combine(DirectoryPath, "nutriflow.db"),
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false
-            }.ToString());
-            await connection.OpenAsync();
-            await using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM Products";
-            return Convert.ToInt32(await command.ExecuteScalarAsync());
+            return await database.Database
+                .SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "Products" """)
+                .SingleAsync();
         }
 
         public override async ValueTask DisposeAsync()
         {
             await base.DisposeAsync();
-            TestDatabasePool.Clear(Path.Combine(DirectoryPath, "nutriflow.db"));
+            PostgresTestServer.DropDatabase(_connectionString);
 
             if (Directory.Exists(_contentRootPath))
             {

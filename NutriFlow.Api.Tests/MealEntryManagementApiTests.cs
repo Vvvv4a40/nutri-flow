@@ -1,8 +1,8 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -10,6 +10,7 @@ using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -155,14 +156,14 @@ public sealed class MealEntryManagementApiTests
     [Fact]
     public async Task Restart_PreservesAdjustmentAndDeletionAndFrozenPreview()
     {
-        string databasePath = Path.Combine(Path.GetTempPath(), $"nutriflow-entry-{Guid.NewGuid():N}.db");
+        PostgresTestDatabase restartDatabase = new();
         ConfirmedMeal meal;
         MealEntryResponse updated;
         string frozenPreview;
 
         try
         {
-            await using (TestApiFactory first = new(databasePath: databasePath))
+            await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = first.CreateClient();
                 meal = await ConfirmDemoAsync(client);
@@ -173,7 +174,7 @@ public sealed class MealEntryManagementApiTests
                 Assert.Equal(HttpStatusCode.NoContent, deletion.StatusCode);
             }
 
-            await using (TestApiFactory second = new(databasePath: databasePath))
+            await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
                 using HttpClient client = second.CreateClient();
                 Assert.Equal(updated, await GetEntryAsync(client, updated.Id));
@@ -189,10 +190,7 @@ public sealed class MealEntryManagementApiTests
         }
         finally
         {
-            TestDatabasePool.Clear(databasePath);
-            File.Delete(databasePath);
-            File.Delete($"{databasePath}-wal");
-            File.Delete($"{databasePath}-shm");
+            restartDatabase.Dispose();
         }
     }
 
@@ -207,8 +205,8 @@ public sealed class MealEntryManagementApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await database.Database.ExecuteSqlRawAsync("""
-                UPDATE Products SET Calories = '999', ProteinGrams = '99', SourceName = 'Changed source'
-                WHERE Name = 'Демо-продукт A'
+                UPDATE "Products" SET "Calories" = 999, "ProteinGrams" = 99, "SourceName" = 'Changed source'
+                WHERE "Name" = 'Демо-продукт A'
                 """);
         }
 
@@ -324,8 +322,8 @@ public sealed class MealEntryManagementApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await database.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO Users (Id, CreatedAtUtc, IsLegacyLocal, LegacyLabelPhotosImported)
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, 0, 0)
+                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
+                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
                 """);
             await AddDemoProductsAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
             await AddDemoProductsAsync(new LocalProductCatalog(database, foreignOwner));
@@ -552,25 +550,25 @@ public sealed class MealEntryManagementApiTests
 
     private static async Task<string> ReadImmutableSnapshotAsync(TestApiFactory factory)
     {
-        string entries = await ReadRowsAsync(factory, "SELECT * FROM MealEntries ORDER BY Id");
-        string sessions = await ReadRowsAsync(factory, "SELECT Id, PreviewJson FROM MealSessions ORDER BY Id");
+        string entries = await ReadRowsAsync(factory, """SELECT * FROM "MealEntries" ORDER BY "Id" """);
+        string sessions = await ReadRowsAsync(factory, """SELECT "Id", "PreviewJson" FROM "MealSessions" ORDER BY "Id" """);
         return entries + sessions;
     }
 
     private static Task<string> ReadAdjustmentsSnapshotAsync(TestApiFactory factory)
     {
-        return ReadRowsAsync(factory, "SELECT * FROM MealEntryAdjustments ORDER BY 1");
+        return ReadRowsAsync(factory, """SELECT * FROM "MealEntryAdjustments" ORDER BY 1""");
     }
 
     private static async Task<string> ReadRowsAsync(TestApiFactory factory, string sql)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        await using SqliteConnection connection = new(database.Database.GetConnectionString());
-        await connection.OpenAsync();
-        await using SqliteCommand command = connection.CreateCommand();
+        DbConnection connection = database.Database.GetDbConnection();
+        await database.Database.OpenConnectionAsync();
+        await using DbCommand command = connection.CreateCommand();
         command.CommandText = sql;
-        await using SqliteDataReader reader = await command.ExecuteReaderAsync();
+        await using DbDataReader reader = await command.ExecuteReaderAsync();
         List<object[]> rows = [];
         while (await reader.ReadAsync())
         {

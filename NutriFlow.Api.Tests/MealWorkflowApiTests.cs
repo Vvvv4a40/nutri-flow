@@ -8,6 +8,7 @@ using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Ai;
 using NutriFlow.Infrastructure.Audio;
 using NutriFlow.Infrastructure.LabelPhotos;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -317,9 +318,11 @@ public sealed class MealWorkflowApiTests
     [Fact]
     public async Task HealthEndpoints_WhenSchemaIsNotMigrated_ReportNotReady()
     {
+        await using PostgresTestDatabase emptyDatabase = new(migrated: false);
         await using TestApiFactory factory = new TestApiFactory(
             applyMigrations: false,
-            seedDemoData: false);
+            seedDemoData: false,
+            connectionString: emptyDatabase.ConnectionString);
         using HttpClient client = factory.CreateClient();
 
         HttpResponseMessage live = await client.GetAsync("/health/live");

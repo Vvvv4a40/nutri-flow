@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -124,9 +125,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     [Fact]
     public async Task RetryAfterServerRestart_FindsExistingSession()
     {
-        string databasePath = Path.Combine(
-            Path.GetTempPath(),
-            $"nutriflow-idempotency-{Guid.NewGuid():N}.db");
+        PostgresTestDatabase restartDatabase = new();
         CountingParser parser = new();
         string key = Guid.NewGuid().ToString("D");
         CreateMealSessionRequest request = new(DemoMessages, MealDate);
@@ -135,7 +134,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
         try
         {
             await using (TestApiFactory firstFactory = new(
-                databasePath: databasePath, parser: parser))
+                connectionString: restartDatabase.ConnectionString, parser: parser))
             {
                 using HttpClient client = firstFactory.CreateClient();
                 using HttpResponseMessage first = await PostSessionAsync(client, request, key);
@@ -144,7 +143,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
             }
 
             await using (TestApiFactory secondFactory = new(
-                databasePath: databasePath, parser: parser))
+                connectionString: restartDatabase.ConnectionString, parser: parser))
             {
                 using HttpClient client = secondFactory.CreateClient();
                 using HttpResponseMessage repeated = await PostSessionAsync(client, request, key);
@@ -156,9 +155,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
         }
         finally
         {
-            File.Delete(databasePath);
-            File.Delete($"{databasePath}-shm");
-            File.Delete($"{databasePath}-wal");
+            restartDatabase.Dispose();
         }
     }
 
@@ -192,7 +189,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
             NutriFlowDbContext database = scope.ServiceProvider
                 .GetRequiredService<NutriFlowDbContext>();
             int count = await database.Database
-                .SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM MealSessions")
+                .SqlQueryRaw<int>("""SELECT COUNT(*)::int AS "Value" FROM "MealSessions" """)
                 .SingleAsync();
             Assert.Equal(1, count);
         }

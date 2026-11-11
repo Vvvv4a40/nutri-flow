@@ -1,13 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
+using Npgsql;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 using Xunit.Sdk;
 
 namespace NutriFlow.Api.Tests;
@@ -51,7 +52,7 @@ public sealed class ApiTestDiagnosticsTests
     }
 
     [Fact]
-    public void ErrorLog_BoundsEntriesAndReportsAllNestedSqliteCodes()
+    public void ErrorLog_BoundsEntriesAndReportsAllNestedSqlStates()
     {
         using TestErrorLogProvider provider = new();
         ILogger logger = provider.CreateLogger("bounded-category");
@@ -63,13 +64,14 @@ public sealed class ApiTestDiagnosticsTests
         Assert.DoesNotContain("entry-127", provider.DescribeErrors(), StringComparison.Ordinal);
         Assert.Equal(128, provider.DescribeErrors().Split("Error: bounded-category", StringSplitOptions.None).Length - 1);
         logger.LogCritical(new AggregateException(
-            new SqliteException("first sqlite failure", 1, 17),
-            new InvalidOperationException("outer failure", new SqliteException("second sqlite failure", 19, 2067))),
+            new PostgresException("first failure", "ERROR", "ERROR", PostgresErrorCodes.SerializationFailure),
+            new InvalidOperationException("outer failure",
+                new PostgresException("second failure", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation))),
             "Discarded state.");
 
         string description = provider.DescribeErrors();
-        Assert.Contains("SqliteErrorCode: 1; SqliteExtendedErrorCode: 17", description, StringComparison.Ordinal);
-        Assert.Contains("SqliteErrorCode: 19; SqliteExtendedErrorCode: 2067", description, StringComparison.Ordinal);
+        Assert.Contains("SqlState: 40001", description, StringComparison.Ordinal);
+        Assert.Contains("SqlState: 23505", description, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -78,7 +80,8 @@ public sealed class ApiTestDiagnosticsTests
         const string detail = "synthetic private database failure";
         await using TestApiFactory factory = new(
             seedDemoData: false, environment: "Production",
-            parser: new ThrowingParser(new InvalidOperationException(detail, new SqliteException("synthetic sqlite", 1, 17))));
+            parser: new ThrowingParser(new InvalidOperationException(detail,
+                new PostgresException("synthetic failure", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected))));
         using HttpClient client = factory.CreateClient();
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/meal-sessions",
             new CreateMealSessionRequest(["Проверочное сообщение"], new DateOnly(2026, 10, 6)));
@@ -93,7 +96,7 @@ public sealed class ApiTestDiagnosticsTests
         Assert.Contains("application/problem+json", failure.Message, StringComparison.Ordinal);
         Assert.Contains(detail, failure.Message, StringComparison.Ordinal);
         Assert.Contains(nameof(ThrowingParser), failure.Message, StringComparison.Ordinal);
-        Assert.Contains("SqliteErrorCode: 1; SqliteExtendedErrorCode: 17", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("SqlState: 40P01", failure.Message, StringComparison.Ordinal);
         Assert.Contains("Database: ", failure.Message, StringComparison.Ordinal);
     }
 
@@ -101,16 +104,22 @@ public sealed class ApiTestDiagnosticsTests
     public async Task FailedAssertion_UsesActualChildDatabaseWithoutOpeningItOrStartingBase()
     {
         using TemporaryStorage storage = new();
-        string configuredDatabase = Path.Combine(storage.Root, "configured.db");
-        string actualDatabase = Path.Combine(storage.Root, "actual-child.db");
+        await using PostgresTestDatabase configured = new();
+        string configuredDatabase = new NpgsqlConnectionStringBuilder(configured.ConnectionString).Database!;
+        // never opened: the assertion must name the child's database without connecting to it
+        string actualDatabase = $"nf_{Guid.NewGuid():N}";
+        string actualConnectionString = new NpgsqlConnectionStringBuilder(configured.ConnectionString)
+        {
+            Database = actualDatabase
+        }.ConnectionString;
         await using TestApiFactory source = new(
             applyMigrations: false, seedDemoData: false,
-            databasePath: configuredDatabase, labelPhotoPath: Path.Combine(storage.Root, "photos"));
+            connectionString: configured.ConnectionString, labelPhotoPath: Path.Combine(storage.Root, "photos"));
         await using var child = source.WithWebHostBuilder(builder =>
         {
             builder.UseContentRoot(storage.Root);
             builder.ConfigureServices(services => services.AddDbContext<NutriFlowDbContext>(
-                options => options.UseSqlite($"Data Source={actualDatabase}")));
+                options => options.UseNpgsql(actualConnectionString)));
         });
         using HttpClient client = child.CreateClient();
         using HttpResponseMessage response = new(HttpStatusCode.InternalServerError) { Content = new StringContent("diagnostic body") };
@@ -122,8 +131,6 @@ public sealed class ApiTestDiagnosticsTests
         Assert.DoesNotContain($"Database: {configuredDatabase}", failure.Message, StringComparison.Ordinal);
         Assert.Contains("diagnostic body", failure.Message, StringComparison.Ordinal);
         Assert.Contains("No server errors were recorded.", failure.Message, StringComparison.Ordinal);
-        Assert.False(File.Exists(configuredDatabase));
-        Assert.False(File.Exists(actualDatabase));
         await using AsyncServiceScope scope = child.Services.CreateAsyncScope();
         Assert.Equal(System.Data.ConnectionState.Closed,
             scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>().Database.GetDbConnection().State);

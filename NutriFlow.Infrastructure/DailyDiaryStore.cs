@@ -63,7 +63,7 @@ public sealed class DailyDiaryStore
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException exception) when (DatabaseErrors.IsUniqueViolation(exception))
         {
             _dbContext.Entry(record).State = EntityState.Detached;
             updatedCount = await UpdateGoalAsync(date, nutrition, cancellationToken);
@@ -208,7 +208,7 @@ public sealed class DailyDiaryStore
                 nameof(mealEntries));
         }
 
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         int claimedSessionCount = await _dbContext.MealSessions
@@ -338,6 +338,11 @@ public sealed class DailyDiaryStore
         bool isDeletion = weightInGrams is null;
         await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // a parallel change of the same entry waits here and then reads the revision committed before it;
+        // without the lock two first edits would both insert an adjustment
+        await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT 1 FROM "MealEntries" WHERE "Id" = {id} FOR UPDATE""",
+            cancellationToken);
         MealEntryRecord? record = await GetEligibleEntries()
             .SingleOrDefaultAsync(entry => entry.Id == id, cancellationToken);
 
@@ -384,7 +389,7 @@ public sealed class DailyDiaryStore
         DataQuality adjustedWeightQuality = isDeletion
             ? record.Adjustment?.WeightQuality ?? DataQuality.Exact
             : weightQuality;
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
         MealEntryAdjustmentRecord? addedAdjustment = null;
 
         try

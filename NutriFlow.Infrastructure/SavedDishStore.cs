@@ -1,5 +1,4 @@
 using System.Text;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
@@ -121,7 +120,7 @@ public sealed class SavedDishStore
         string normalizedName = NormalizeName(name);
         Guid dishId = Guid.NewGuid();
         Product product = CreateProduct(dishId, name.Trim().Normalize(), nutritionPer100Grams, quality);
-        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset now = DatabaseClock.UtcNow;
 
         await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -190,7 +189,7 @@ public sealed class SavedDishStore
             await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException exception)
-            when (exception.InnerException is SqliteException { SqliteExtendedErrorCode: 2067 })
+            when (DatabaseErrors.IsUniqueViolation(exception))
         {
             _dbContext.Entry(record).State = EntityState.Detached;
             await transaction.RollbackAsync(CancellationToken.None);
