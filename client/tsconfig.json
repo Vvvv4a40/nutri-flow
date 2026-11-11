@@ -15,6 +15,8 @@
     "noUnusedParameters": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
     "noEmit": true

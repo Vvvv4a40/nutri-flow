@@ -15,7 +15,7 @@ export default defineConfig(
     languageOptions: {
       globals: globals.browser,
       parserOptions: {
-        project: ["./tsconfig.json", "./tsconfig.node.json"],
+        project: ["./tsconfig.json", "./tsconfig.node.json", "./tsconfig.worker.json"],
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -26,5 +26,9 @@ export default defineConfig(
   {
     files: ["eslint.config.js", "vite.config.ts", "scripts/**"],
     languageOptions: { globals: globals.node },
+  },
+  {
+    files: ["worker/**"],
+    languageOptions: { globals: globals.serviceworker },
   },
 );
