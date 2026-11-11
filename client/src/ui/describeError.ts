@@ -22,6 +22,12 @@ function describeProblem(error: ApiException): string {
       : `Сервис распознавания занят. Повторите через ${error.retryAfterSeconds} с.`;
   }
 
+  if (error.code === "too_many_requests") {
+    return error.retryAfterSeconds === null
+      ? "Слишком много запросов подряд. Подождите минуту и повторите."
+      : `Слишком много запросов подряд. Повторите через ${String(error.retryAfterSeconds)} с.`;
+  }
+
   if (error.detail !== null && isRussian(error.detail)) return error.detail;
   if (error.status >= 500) return "Сервер временно недоступен. Попробуйте через минуту.";
   return "Проверьте введённые данные и повторите.";

@@ -7,6 +7,7 @@ import { Card, EmptyState, Notice, Row, RowList } from "../components/Containers
 import { TextArea } from "../components/Fields";
 import { BodyText, Caption, Overline, SectionHeader } from "../components/Text";
 import type { CaptureState } from "../lib/captureState";
+import type { VoiceCapture } from "../lib/voiceCapture";
 import * as captureText from "../lib/captureText";
 import { today } from "../lib/dates";
 import { describeError } from "../ui/describeError";
@@ -16,6 +17,7 @@ import { DishBuilderForm } from "./DishBuilderForm";
 import { ProductForm } from "./ProductForm";
 import { ReviewWeightForm } from "./ReviewWeightForm";
 import { SessionPreview } from "./SessionPreview";
+import { VoiceInput } from "./VoiceInput";
 
 const purposes: readonly SegmentedOption[] = [
   { text: "В дневник", testId: "input-purpose-diary" },
@@ -29,12 +31,15 @@ type ProductRequest = { name: string; initial: Product | null };
 // the state lives in the app, so leaving the section keeps both
 export function CaptureScreen({
   capture,
+  voice,
   date,
   focusReview,
   onOpenProducts,
   onOpenDishes,
 }: {
   capture: CaptureState;
+  // the voice input of the same text; it outlives the screen like the text itself
+  voice: VoiceCapture;
   // the day shown in the diary; a new description goes there
   date: string;
   // the host opened this screen for a calculation made elsewhere: its sum is read first
@@ -291,6 +296,8 @@ export function CaptureScreen({
               }}
             />
             <div className="nf-composer__tools">
+              {/* without a speech service on the server the chip would only lead to an error */}
+              {capabilities.data?.supportsSpeechTranscription === true && <VoiceInput voice={voice} />}
               <Caption className="nf-composer__status" tone={capture.saveFailed ? "danger" : undefined} testId="input-save-status">
                 {capture.saveStatus}
               </Caption>

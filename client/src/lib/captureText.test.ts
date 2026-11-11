@@ -154,7 +154,9 @@ describe("captureText", () => {
       removedWeightQuality: "Unknown", includedWeightInGrams: null,
     })).toBe("200 г · сколько убрали, не указано");
     expect(productSource({ ...product("Рис", nutrition(1, 1, 1, 1)), sourceName: "" })).toBe("ручной ввод · точные данные");
-    expect(productSource(product("Рис", nutrition(1, 1, 1, 1)))).toBe("ручной ввод · Ручной ввод · точные данные");
+    // the server names its own sources in english, the kind already says it in russian
+    expect(productSource(product("Рис", nutrition(1, 1, 1, 1)))).toBe("ручной ввод · точные данные");
+    expect(productSource({ ...product("Кефир", nutrition(1, 1, 1, 1)), sourceKind: "ExternalService", sourceName: "Open Food Facts" })).toBe("внешний каталог · Open Food Facts · точные данные");
     expect(productSource({ ...product("Рис", nutrition(1, 1, 1, 1)), sourceKind: " ", sourceName: "\t" })).toBe("точные данные");
   });
 

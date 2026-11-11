@@ -35,6 +35,7 @@ export function ProductRow({
 // nutrition per 100 g of a catalog product with its source on demand
 export function ProductCard({ product, testId }: { product: Product; testId?: string | undefined }) {
   const [sourceShown, setSourceShown] = useState(false);
+  const name = nutritionText.sourceName(product);
   return (
     <Card testId={testId}>
       <NutritionBlock caption="На 100 г" value={product} estimated={product.dataQuality === "Estimated"} />
@@ -49,7 +50,7 @@ export function ProductCard({ product, testId }: { product: Product; testId?: st
         testId={testId === undefined ? undefined : `${testId}-source`}
       >
         <div className="nf-history">
-          {product.sourceName.trim() !== "" && <Caption>Источник: {product.sourceName}</Caption>}
+          {name !== null && <Caption>Источник: {name}</Caption>}
           {product.barcode !== null && product.barcode.trim() !== "" && <Caption className="nf-break-all">Штрихкод: {product.barcode}</Caption>}
           {product.sourceReference !== null && product.sourceReference.trim() !== "" && (
             <Caption className="nf-break-all">Данные источника: {product.sourceReference}</Caption>

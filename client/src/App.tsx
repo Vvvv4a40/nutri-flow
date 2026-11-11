@@ -12,6 +12,7 @@ import { BodyText, Overline } from "./components/Text";
 import { CaptureState } from "./lib/captureState";
 import * as captureText from "./lib/captureText";
 import { today } from "./lib/dates";
+import { VoiceCapture } from "./lib/voiceCapture";
 import { CaptureScreen } from "./screens/CaptureScreen";
 import { ConfirmSessionButton } from "./screens/ConfirmSessionButton";
 import { DiaryScreen } from "./screens/DiaryScreen";
@@ -42,6 +43,8 @@ export function App() {
   const [showcase, setShowcase] = useState(() => Showcase !== null && new URLSearchParams(location.search).has("showcase"));
   // the food input outlives its screen: leaving the section keeps the typed text and the calculation
   const [capture] = useState(() => new CaptureState());
+  // a recording being recognised reaches the text even after the user left the input
+  const [voice] = useState(() => new VoiceCapture(capture));
   useEmitter(capture);
   const title = useRef<HTMLHeadingElement>(null);
   // the screen that had the focus is gone; the title takes it, then the announcement is read
@@ -141,6 +144,7 @@ export function App() {
       ) : tab === "input" ? (
         <CaptureScreen
           capture={capture}
+          voice={voice}
           date={date}
           focusReview={focusReview}
           onOpenProducts={() => {

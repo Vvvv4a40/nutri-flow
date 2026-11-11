@@ -8,6 +8,8 @@ import type { CaptureState } from "../lib/captureState";
 import * as catalogText from "../lib/catalogText";
 import { useRunner } from "../ui/uiContext";
 import { useFocusLater } from "../ui/useFocusLater";
+import { BarcodeForm } from "./BarcodeForm";
+import { LabelSourceForm } from "./LabelSourceForm";
 import { ProductForm } from "./ProductForm";
 import { ProductRow } from "./ProductParts";
 import { ProductPortionForm } from "./ProductPortionForm";
@@ -31,15 +33,14 @@ export function ProductsScreen({
   const searchField = useRef<HTMLInputElement>(null);
   const [portion, setPortion] = useState<Product | null>(null);
   const [manualName, setManualName] = useState<string | null>(null);
+  const [label, setLabel] = useState(false);
+  const [barcode, setBarcode] = useState(false);
   const products = search.results;
 
   // the search text is often the name of the missing product
   const openManual = (query: string) => {
     setManualName(query.trim());
   };
-
-  // photos of a label and barcodes come with the next section of the new client
-  const later = (title: string) => runner.alert(title, "Этот способ появится в ближайшем обновлении. Пока добавьте продукт вручную по упаковке.", "Понятно");
 
   const onProductAdded = async () => {
     const openerGone = products?.length === 0;
@@ -85,7 +86,9 @@ export function ProductsScreen({
           description="Этикетка"
           hint="Добавить продукт по фото этикетки"
           testId="product-add-photo"
-          onClick={() => later("Фото этикетки")}
+          onClick={() => {
+            setLabel(true);
+          }}
         >
           <IconTile icon="camera" />
           <span className="nf-method__title">Этикетка</span>
@@ -95,7 +98,9 @@ export function ProductsScreen({
           description="Штрихкод"
           hint="Найти продукт по цифрам штрихкода в Open Food Facts"
           testId="product-add-barcode"
-          onClick={() => later("Штрихкод")}
+          onClick={() => {
+            setBarcode(true);
+          }}
         >
           <IconTile icon="barcode" />
           <span className="nf-method__title">Штрихкод</span>
@@ -165,6 +170,27 @@ export function ProductsScreen({
           onStarted={onStarted}
           onClose={() => {
             setPortion(null);
+          }}
+        />
+      )}
+
+      {label && (
+        <LabelSourceForm
+          onSaved={onProductAdded}
+          onClose={() => {
+            setLabel(false);
+          }}
+        />
+      )}
+
+      {barcode && (
+        <BarcodeForm
+          capture={capture}
+          date={date}
+          onStarted={onStarted}
+          onProductAdded={onProductAdded}
+          onClose={() => {
+            setBarcode(false);
           }}
         />
       )}

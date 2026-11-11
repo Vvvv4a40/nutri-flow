@@ -82,6 +82,8 @@ describe("catalogText", () => {
       sourceName: "",
       barcode: "4600000000017",
     })).toBe("внешний каталог · качество не установлено");
+    expect(ingredientSource({ ...product, sourceKind: "ExternalService", sourceName: "Оценка AI", dataQuality: "Estimated" })).toBe("Оценка AI · оценочные данные");
+    expect(ingredientSource({ ...product, sourceName: "Manual input through NutriFlow API" })).toBe("Ручной ввод пользователя · точные данные");
     expect(ingredientSource({ ...product, sourceKind: " \t", sourceName: " " })).toBe("точные данные");
   });
 

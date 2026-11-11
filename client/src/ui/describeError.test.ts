@@ -19,6 +19,11 @@ describe("describeError", () => {
     expect(describeError(problem(503, "ai_rate_limited"))).toBe("Сервис распознавания занят. Повторите позже.");
   });
 
+  test("says how long the server's own limit of requests asks to wait", () => {
+    expect(describeError(problem(429, "too_many_requests", "Too many requests.", 30))).toBe("Слишком много запросов подряд. Повторите через 30 с.");
+    expect(describeError(problem(429, "too_many_requests"))).toBe("Слишком много запросов подряд. Подождите минуту и повторите.");
+  });
+
   test("shows the russian detail of the api and hides the english one", () => {
     expect(describeError(problem(400, "validation_failed", "Введите вес в граммах больше нуля."))).toBe(
       "Введите вес в граммах больше нуля.",

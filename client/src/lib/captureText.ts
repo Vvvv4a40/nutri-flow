@@ -306,7 +306,7 @@ export function historyTitle(index: number): string {
 export function productSource(product: Product): string {
   return [
     product.sourceKind.trim().length > 0 ? nutritionText.source(product.sourceKind) : null,
-    product.sourceName.trim().length > 0 ? product.sourceName : null,
+    nutritionText.outsideSourceName(product),
     nutritionText.quality(product.dataQuality),
   ].filter(value => value !== null).join(" · ");
 }
@@ -331,4 +331,57 @@ export function aiFailure(error: unknown): Error {
   }
 
   return new Error(describeError(error), { cause: error });
+}
+
+// recognised speech joins the typed text on a new line (MealInputText.AppendTranscript); nothing is cut to fit the
+// limit, the words stay with the recording until the text is shorter
+export function appendTranscript(current: string, transcript: string): string {
+  const text = transcript.trim();
+  if (text === "") throw new Error("Введите или распознайте текст описания.");
+  const prefix = current.trim() === "" ? "" : current;
+  const length = prefix.length + (prefix === "" ? 0 : 1) + text.length;
+  if (length > maximumLength) {
+    throw new Error(
+      `Общий лимит описания — ${String(maximumLength)} символов. Превышение: ${String(length - maximumLength)}. Сократите расшифровку или исходное описание. Тексты не изменены.`,
+    );
+  }
+
+  return prefix === "" ? text : `${prefix}\n${text}`;
+}
+
+// a failed recognition of a recording or a photo: the text, and whether the same file is worth sending again
+export type MediaFailure = { message: string; canRetry: boolean };
+
+// manualWay: what works without recognition, as it reads at the end of a sentence («введите текст»).
+// unreadable: the server did not take the file itself, another file is what helps
+export function mediaFailure(error: unknown, manualWay: string, unreadable: string, unavailable: string): MediaFailure {
+  if (error instanceof NetworkError) return { message: `Нет подключения к интернету. Проверьте подключение и повторите или ${manualWay}.`, canRetry: true };
+  if (error instanceof ApiException) {
+    switch (error.code) {
+      // the limit of the recognition service, and the server's own limit of requests to outside services
+      case "ai_rate_limited":
+      case "too_many_requests":
+        return { message: describeError(error), canRetry: true };
+      case "ai_unavailable":
+      case "ai_timeout":
+      case "external_service_failed":
+      case "external_service_timeout":
+      case "server_unavailable":
+      case "internal_error":
+        return { message: `Сервис распознавания сейчас не отвечает. Повторите позже или ${manualWay}.`, canRetry: true };
+      case "ai_invalid_response":
+        return { message: "Сервис распознавания вернул неполный ответ. Повторите запрос.", canRetry: true };
+      // the media endpoints answer a missing recognition service with a plain 503
+      case "ai_not_configured":
+      case "service_unavailable":
+        return { message: unavailable, canRetry: false };
+      case "validation_failed":
+      case "invalid_request":
+      case "payload_too_large":
+      case "unsupported_media_type":
+        return { message: unreadable, canRetry: false };
+    }
+  }
+
+  return { message: describeError(error), canRetry: false };
 }

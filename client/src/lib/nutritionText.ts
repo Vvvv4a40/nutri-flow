@@ -77,8 +77,30 @@ export function source(value: string): string {
     case "ExternalService": return "внешний каталог";
     case "SavedDish": return "сохранённое блюдо";
     case "WebPage": return "веб-страница";
+    case "NutriFlowCatalog": return "каталог NutriFlow";
     default: return value;
   }
+}
+
+type Sourced = { sourceKind: string; sourceName: string; dataQuality: string };
+
+// the server names its own sources in english («Manual input through NutriFlow API»); the screen names them by kind,
+// in the words of the blazor client. a name the server took from outside says more than the kind and is shown as is
+export function sourceName(product: Sourced): string | null {
+  switch (product.sourceKind) {
+    case "ManualInput": return "Ручной ввод пользователя";
+    case "LabelPhoto": return product.dataQuality === "Estimated" ? "Этикетка, не сверена" : "Этикетка, проверена пользователем";
+    case "SavedDish": return "Сохранённое блюдо";
+    case "NutriFlowCatalog": return "Каталог NutriFlow";
+    default: return outsideSourceName(product);
+  }
+}
+
+// open food facts, the estimate of the recognition service, a web page; null for the sources of this app
+export function outsideSourceName(product: Sourced): string | null {
+  const own = ["ManualInput", "LabelPhoto", "SavedDish", "NutriFlowCatalog"];
+  const name = product.sourceName.trim();
+  return own.includes(product.sourceKind) || name === "" ? null : name;
 }
 
 export function parseNumber(text: string | null | undefined, name: string, positive = false): number {

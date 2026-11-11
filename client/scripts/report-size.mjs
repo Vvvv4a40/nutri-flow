@@ -29,8 +29,13 @@ const rows = files(rootPath).map(path => {
 rows.sort((a, b) => b.brotli - a.brotli);
 for (const row of rows) console.log(`${row.file.padEnd(48)} ${kb(row.raw).padStart(10)} ${kb(row.gzip).padStart(10)} ${kb(row.brotli).padStart(10)}`);
 
-// icons and the manifest are fetched for installing, not for showing the first screen
-const firstLoad = rows.filter(row => /\.(html|js|css)$/.test(row.file));
+// the first screen needs index.html and the scripts and styles it links (vite links static chunks there too); icons and
+// the manifest are fetched for installing, chunks imported on demand, like the barcode reader, when they are used
+const html = readFileSync(join(rootPath, "index.html"), "utf8");
+const linked = new Set([...html.matchAll(/(?:src|href)="\/([^"]+\.(?:js|css))"/g)].map(match => match[1]));
+const firstLoad = rows.filter(row => row.file === "index.html" || linked.has(row.file));
+const lazy = rows.filter(row => /\.(js|css|wasm)$/.test(row.file) && !linked.has(row.file));
 const sum = (/** @type {typeof rows} */ list, /** @type {"raw" | "gzip" | "brotli"} */ key) => list.reduce((total, row) => total + row[key], 0);
-console.log(`${"html, js, css".padEnd(48)} ${kb(sum(firstLoad, "raw")).padStart(10)} ${kb(sum(firstLoad, "gzip")).padStart(10)} ${kb(sum(firstLoad, "brotli")).padStart(10)}`);
+console.log(`${"first load: html, js, css".padEnd(48)} ${kb(sum(firstLoad, "raw")).padStart(10)} ${kb(sum(firstLoad, "gzip")).padStart(10)} ${kb(sum(firstLoad, "brotli")).padStart(10)}`);
+console.log(`${"on demand: js, css, wasm".padEnd(48)} ${kb(sum(lazy, "raw")).padStart(10)} ${kb(sum(lazy, "gzip")).padStart(10)} ${kb(sum(lazy, "brotli")).padStart(10)}`);
 console.log(`${"all files".padEnd(48)} ${kb(sum(rows, "raw")).padStart(10)} ${kb(sum(rows, "gzip")).padStart(10)} ${kb(sum(rows, "brotli")).padStart(10)}`);

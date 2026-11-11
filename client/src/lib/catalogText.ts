@@ -1,11 +1,25 @@
+import { ApiException } from "../api/errors";
 import type { components } from "../api/schema";
 import { diaryDay } from "./captureText";
 import { plural } from "./diaryText";
-import { amount, kilocalories, spokenNutrition, quality, source } from "./nutritionText";
+import { amount, kilocalories, spokenNutrition, quality, source, sourceName } from "./nutritionText";
 
 type Product = components["schemas"]["ProductResponse"];
 type SavedDish = components["schemas"]["SavedDishResponse"];
 type IngredientPreview = components["schemas"]["IngredientPreviewResponse"];
+
+export const openFoodFactsUnreachable =
+  "Не удалось проверить штрихкод: нет связи с Open Food Facts. Повторите позже или добавьте продукт вручную.";
+export const barcodeNotFound =
+  "В Open Food Facts нет этого продукта или его полной пищевой ценности. Добавьте продукт вручную по упаковке.";
+export const barcodeUnread = "Не получилось прочитать штрихкод. Снимите его крупнее, ровно и без бликов или введите цифры.";
+
+// the server answers for open food facts with 502 and 504; anything else is said as for any request
+export function barcodeError(error: unknown): unknown {
+  return error instanceof ApiException && (error.code === "external_service_failed" || error.code === "external_service_timeout")
+    ? new Error(openFoodFactsUnreachable, { cause: error })
+    : error;
+}
 
 export const replaceTitle = "Заменить текущий расчёт?";
 export const replaceMessage = "Неподтверждённый расчёт и набранный текст заменятся новым расчётом. Дневник не изменится.";
@@ -72,9 +86,7 @@ export function savedIngredientWeight(ingredient: IngredientPreview): string {
 
 export function ingredientSource(product: Product): string {
   return [
-    product.sourceName.trim().length > 0
-      ? product.sourceName
-      : product.sourceKind.trim().length > 0 ? source(product.sourceKind) : null,
+    sourceName(product) ?? (product.sourceKind.trim().length > 0 ? source(product.sourceKind) : null),
     quality(product.dataQuality),
   ].filter(value => value !== null).join(" · ");
 }

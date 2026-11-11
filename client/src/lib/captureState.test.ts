@@ -585,4 +585,106 @@ describe("CaptureState.start", () => {
     expect(capture.session?.id).toBe("m1");
     expect(capture.text).toBe("ещё чай");
   });
+
+  test("recognised speech joins the text typed while it was recorded and is saved", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    // the recording started here; the field changed before its words came back
+    capture.setText("гречка 150 г");
+
+    capture.appendTranscript("  и чай без сахара ");
+
+    expect(capture.text).toBe("гречка 150 г\nи чай без сахара");
+    const { capture: restarted } = await start(meals, store);
+    expect(restarted.text).toBe("гречка 150 г\nи чай без сахара");
+  });
+
+  test("speech recognised while the description is on its way stays in the field without the sent text", async () => {
+    const { capture, store } = await start();
+    capture.setText("гречка");
+
+    const sending = capture.submit();
+    capture.appendTranscript("ещё чай");
+    await sending;
+
+    expect(capture.session?.messages).toEqual(["гречка"]);
+    // the sent description would go to the calculation a second time with the next clarification
+    expect(capture.text).toBe("ещё чай");
+    expect(store.readDraft()).toMatchObject({ text: "ещё чай", sessionId: capture.session?.id });
+  });
+
+  test("speech recognised while the calculation is written stays as a new description", async () => {
+    const { capture, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    capture.setText("без уточнения");
+
+    const confirming = capture.confirm();
+    capture.appendTranscript("на ужин чай");
+    await confirming;
+
+    expect(capture.session).toBeNull();
+    expect(capture.text).toBe("на ужин чай");
+    expect(store.readDraft()).toMatchObject({ text: "на ужин чай", sessionId: null, purpose: "Diary" });
+  });
+
+  test("text left in the field at confirmation goes with the written calculation", async () => {
+    const { capture, store } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    capture.setText("без уточнения");
+
+    await capture.confirm();
+
+    expect(capture.text).toBe("");
+    expect(store.readDraft()).toBeNull();
+  });
+
+  test("speech recognised while a catalog calculation replaces the input stays for the new one", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("старый текст");
+
+    await capture.start(made(meals, "m1"), () => {
+      // the words come while the question about replacing is open
+      capture.appendTranscript("и чай");
+      return Promise.resolve(true);
+    });
+
+    expect(capture.session?.id).toBe("m1");
+    expect(capture.text).toBe("и чай");
+    expect(store.readDraft()).toMatchObject({ text: "и чай", sessionId: "m1" });
+  });
+
+  test("speech that does not fit the limit changes nothing", async () => {
+    const { capture } = await start();
+    const typed = "а".repeat(captureText.maximumLength - 3);
+    capture.setText(typed);
+
+    expect(() => {
+      capture.appendTranscript("чай");
+    }).toThrow("Общий лимит описания — 4000 символов. Превышение: 1.");
+    expect(capture.text).toBe(typed);
+  });
+
+  test("speech waits while saved text of another record needs a decision", async () => {
+    const meals = new FakeMeals();
+    const store = new MemoryStore();
+    store.draft = JSON.stringify({ text: "старый текст", mealDate: today, purpose: "Diary", sessionId: "gone" } satisfies InputDraft);
+    const { capture } = await start(meals, store);
+    expect(capture.blocked).toBe(true);
+
+    expect(() => {
+      capture.appendTranscript("чай");
+    }).toThrow(captureText.blocked);
+    expect(store.readDraft()?.text).toBe("старый текст");
+  });
+
+  test("speech before the saved input is read does not replace it", () => {
+    const capture = new CaptureState(new FakeMeals(), new MemoryStore(), () => today);
+
+    expect(() => {
+      capture.appendTranscript("чай");
+    }).toThrow();
+    expect(capture.text).toBe("");
+  });
 });

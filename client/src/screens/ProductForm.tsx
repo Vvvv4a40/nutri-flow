@@ -2,17 +2,23 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { addProduct, refreshProducts, type Product } from "../api/catalog";
 import { ApiException } from "../api/errors";
+import { addLabelProduct, type LabelDraft } from "../api/media";
 import { ActionButton } from "../components/Buttons";
 import { Notice } from "../components/Containers";
+import { LabelPhoto } from "../components/Photo";
 import { Field, SwitchRow } from "../components/Fields";
 import { FormPage } from "../components/FormPage";
 import { BodyText, Overline } from "../components/Text";
 import * as catalogText from "../lib/catalogText";
+import * as labelText from "../lib/labelText";
 import * as nutritionText from "../lib/nutritionText";
 import { useRunner } from "../ui/uiContext";
 
 type NutrientKey = "calories" | "protein" | "fat" | "carbs";
-type ErrorKey = "name" | NutrientKey | "barcode";
+type ErrorKey = "name" | NutrientKey | "barcode" | "checked";
+
+// what the photo of a label gave, and the photo itself to compare the values with
+export type LabelReading = { draft: LabelDraft; photo: Blob };
 
 const nutrients: readonly { key: NutrientKey; label: string; error: string }[] = [
   { key: "calories", label: "Калории, ккал", error: "Введите калории, например 110." },
@@ -23,12 +29,13 @@ const nutrients: readonly { key: NutrientKey; label: string; error: string }[] =
 
 const duplicate = "Продукт с таким названием уже есть. Выберите другое название, например добавьте марку.";
 
-// a catalog product typed in from the package (ProductForm of the blazor client). the check of a label photo opens
-// this form with the values it read; that comes with the label and barcode section
+// a catalog product typed in from the package or checked against a photo of its label (ProductForm of the blazor client)
 export function ProductForm({
   initialName = "",
   exactName = false,
   initial = null,
+  initialBarcode = "",
+  label = null,
   reason,
   onSaved,
   onClose,
@@ -38,6 +45,10 @@ export function ProductForm({
   exactName?: boolean;
   // the estimate the user corrects; a product with exact values takes its place in the calculation
   initial?: Product | null;
+  // the digits a barcode search did not find
+  initialBarcode?: string;
+  // the values a label photo gave; the product keeps a reference to the photo saved on the server
+  label?: LabelReading | null;
   // why the form opened instead of the screen the user asked for, for example an empty catalog
   reason?: string | undefined;
   // runs inside the saving action, after the form is closed
@@ -46,15 +57,19 @@ export function ProductForm({
 }) {
   const runner = useRunner();
   const client = useQueryClient();
-  const [name, setName] = useState(initialName);
+  const draft = label?.draft ?? null;
+  const basis = draft === null ? null : labelText.basisOf(draft);
+  const [name, setName] = useState(draft?.productName ?? initialName);
+  // a value the label does not show stays empty: nothing is made up for it
   const [values, setValues] = useState<Record<NutrientKey, string>>(() => ({
-    calories: initial === null ? "" : nutritionText.amount(initial.calories),
-    protein: initial === null ? "" : nutritionText.amount(initial.proteinGrams),
-    fat: initial === null ? "" : nutritionText.amount(initial.fatGrams),
-    carbs: initial === null ? "" : nutritionText.amount(initial.carbohydratesGrams),
+    calories: amountOf(draft === null ? initial?.calories : draft.calories),
+    protein: amountOf(draft === null ? initial?.proteinGrams : draft.proteinGrams),
+    fat: amountOf(draft === null ? initial?.fatGrams : draft.fatGrams),
+    carbs: amountOf(draft === null ? initial?.carbohydratesGrams : draft.carbohydratesGrams),
   }));
-  const [barcode, setBarcode] = useState("");
+  const [barcode, setBarcode] = useState(initialBarcode);
   const [estimated, setEstimated] = useState(false);
+  const [checked, setChecked] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
   const fields = useRef<Partial<Record<ErrorKey, HTMLInputElement | null>>>({});
 
@@ -68,7 +83,7 @@ export function ProductForm({
   // the first wrong field takes the focus; every error stays under its own field
   const showErrors = (found: Partial<Record<ErrorKey, string>>) => {
     setErrors(found);
-    const order: readonly ErrorKey[] = ["name", "calories", "protein", "fat", "carbs", "barcode"];
+    const order: readonly ErrorKey[] = ["name", "calories", "protein", "fat", "carbs", "barcode", "checked"];
     const first = order.find(key => found[key] !== undefined);
     if (first !== undefined) fields.current[first]?.focus();
   };
@@ -86,6 +101,8 @@ export function ProductForm({
     const code = barcode.trim();
     const barcodeProblem = code === "" ? null : catalogText.barcodeProblem(code);
     if (barcodeProblem !== null) found.barcode = barcodeProblem;
+    const checkProblem = basis === null ? null : labelText.checkProblem(basis, checked);
+    if (checkProblem !== null) found.checked = checkProblem;
     if (Object.keys(found).length > 0) {
       showErrors(found);
       return;
@@ -94,16 +111,19 @@ export function ProductForm({
     const outcome = { exists: false };
     await runner.run(async () => {
       let product: Product;
+      const typed = {
+        name: trimmed,
+        calories: numbers.calories ?? 0,
+        proteinGrams: numbers.protein ?? 0,
+        fatGrams: numbers.fat ?? 0,
+        carbohydratesGrams: numbers.carbs ?? 0,
+        barcode: code === "" ? null : code,
+      };
       try {
-        product = await addProduct({
-          name: trimmed,
-          calories: numbers.calories ?? 0,
-          proteinGrams: numbers.protein ?? 0,
-          fatGrams: numbers.fat ?? 0,
-          carbohydratesGrams: numbers.carbs ?? 0,
-          isEstimated: estimated,
-          barcode: code === "" ? null : code,
-        });
+        product =
+          draft === null
+            ? await addProduct({ ...typed, isEstimated: estimated })
+            : await addLabelProduct({ ...typed, photoReference: draft.photoReference });
       } catch (error) {
         // the same product is in the catalog already: the field says what to change, not a dialog
         if (error instanceof ApiException && error.code === "product_exists") {
@@ -123,9 +143,14 @@ export function ProductForm({
 
   return (
     <FormPage
-      title="Новый продукт"
+      title={draft === null ? "Новый продукт" : "Проверка этикетки"}
       testId="product-form"
       onClose={onClose}
+      canLeave={
+        draft === null
+          ? undefined
+          : () => runner.confirm("Выйти без сохранения продукта?", "Значения с этикетки не сохранятся.", "Выйти", "Остаться", true)
+      }
       footer={<ActionButton text="Сохранить продукт" testId="product-save" onClick={save} />}
     >
       {reason !== undefined && (
@@ -133,7 +158,22 @@ export function ProductForm({
           {reason}
         </Notice>
       )}
-      <BodyText muted>Перенесите значения на 100 г с упаковки или из другого известного источника.</BodyText>
+      {label !== null && draft !== null && basis !== null ? (
+        <>
+          <LabelPhoto photo={label.photo} />
+          <Notice tone={basis === "Per100Grams" ? "accent" : "warning"} icon={basis === "Per100Grams" ? "check" : "warning"} testId="label-note">
+            {labelText.note(basis)}
+            {draft.clarificationQuestions.map(question => (
+              <span key={question} className="nf-label-question">
+                {question}
+              </span>
+            ))}
+          </Notice>
+          {labelText.valuesDisagree(draft) && <Notice testId="label-disagree">{labelText.disagree}</Notice>}
+        </>
+      ) : (
+        <BodyText muted>Перенесите значения на 100 г с упаковки или из другого известного источника.</BodyText>
+      )}
       <Field
         ref={element => {
           fields.current.name = element;
@@ -151,7 +191,7 @@ export function ProductForm({
           clearError("name");
         }}
       />
-      <Overline>Пищевая ценность на 100 г</Overline>
+      <Overline>{basis === null ? "Пищевая ценность на 100 г" : labelText.valuesTitle(basis)}</Overline>
       <div className="nf-field-grid">
         {nutrients.map(nutrient => (
           <Field
@@ -188,13 +228,34 @@ export function ProductForm({
           clearError("barcode");
         }}
       />
-      <SwitchRow
-        text="Значения приблизительные"
-        hint="Например, взяты по похожему продукту"
-        testId="product-estimated"
-        checked={estimated}
-        onChange={setEstimated}
-      />
+      {basis === null ? (
+        <SwitchRow
+          text="Значения приблизительные"
+          hint="Например, взяты по похожему продукту"
+          testId="product-estimated"
+          checked={estimated}
+          onChange={setEstimated}
+        />
+      ) : (
+        <SwitchRow
+          ref={element => {
+            fields.current.checked = element;
+          }}
+          text={labelText.checkedTitle}
+          hint={labelText.checkedHint(basis)}
+          error={errors.checked}
+          testId="product-checked"
+          checked={checked}
+          onChange={value => {
+            setChecked(value);
+            clearError("checked");
+          }}
+        />
+      )}
     </FormPage>
   );
+}
+
+function amountOf(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : nutritionText.amount(value);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   amount, kilocalories, macroAmount, nutrition, parseNumber, quality,
-  requireName, source, spokenMacros, spokenNutrition, tryParseNumber,
+  requireName, source, sourceName, spokenMacros, spokenNutrition, tryParseNumber,
 } from "./nutritionText";
 
 describe("nutritionText", () => {
@@ -104,5 +104,18 @@ describe("nutritionText", () => {
     expect(macroAmount(-0.1)).toBe("0");
     expect(kilocalories(-0.1)).toBe("0");
     expect(macroAmount(-12.5)).toBe("-13");
+  });
+
+  test.each([
+    ["ManualInput", "Manual input through NutriFlow API", "Exact", "Ручной ввод пользователя"],
+    ["LabelPhoto", "Reviewed nutrition label", "Verified", "Этикетка, проверена пользователем"],
+    ["LabelPhoto", "Этикетка, не сверена", "Estimated", "Этикетка, не сверена"],
+    ["SavedDish", "Saved NutriFlow dish", "Exact", "Сохранённое блюдо"],
+    ["NutriFlowCatalog", "NutriFlow demo dataset", "Unknown", "Каталог NutriFlow"],
+    ["ExternalService", "Open Food Facts", "Unknown", "Open Food Facts"],
+    ["ExternalService", "Оценка AI", "Estimated", "Оценка AI"],
+    ["WebPage", " ", "Unknown", null],
+  ])("a source of kind %s named %j is shown in the words of the app", (sourceKind, name, dataQuality, expected) => {
+    expect(sourceName({ sourceKind, sourceName: name, dataQuality })).toBe(expected);
   });
 });

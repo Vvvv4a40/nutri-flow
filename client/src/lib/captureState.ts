@@ -215,6 +215,15 @@ export class CaptureState extends Emitter {
     this.persist();
   }
 
+  // recognised speech joins the text as it is when the answer comes, not as it was when the recording started: words
+  // typed meanwhile stay. throws when the words cannot join it, so the voice input keeps them for another try
+  appendTranscript(transcript: string): void {
+    if (!this.loaded) throw new Error("Не удалось открыть сохранённый ввод. Повторите.");
+    this.requireUnblocked();
+    this.text = captureText.appendTranscript(this.text, transcript);
+    this.persist();
+  }
+
   retrySave(): void {
     if (this.blocked) return;
     this.persist();
@@ -249,7 +258,8 @@ export class CaptureState extends Emitter {
   async submit(showProgress?: (text: string) => void): Promise<void> {
     this.requireUnblocked();
     this.requireSaved();
-    const message = this.text.trim();
+    const before = this.text;
+    const message = before.trim();
     if (message.length === 0) throw new Error("Введите описание еды или уточнение.");
 
     const current = this.session;
@@ -272,9 +282,8 @@ export class CaptureState extends Emitter {
 
     this.store.writeSessionId(next.id);
     this.useSession(next);
-    // an on-screen keyboard can type while the request runs: words the server has not seen stay in the field
-    if (this.text.trim() === message) this.clearSubmittedInput();
-    else this.persist();
+    // an on-screen keyboard or a recording can add words while the request runs: words the server has not seen stay
+    this.keepAddedSince(before);
     this.emit();
   }
 
@@ -283,11 +292,13 @@ export class CaptureState extends Emitter {
   async start(create: () => Promise<MealSession>, confirmReplace: () => Promise<boolean>): Promise<boolean> {
     await this.ensureLoaded();
     this.requireUnblocked();
+    // words that arrive while the user decides are not part of what they agreed to replace
+    const before = this.text;
     if ((this.session !== null || this.text.trim() !== "") && !(await confirmReplace())) return false;
     const next = await create();
     this.store.writeSessionId(next.id);
     this.useSession(next);
-    this.clearSubmittedInput();
+    this.keepAddedSince(before);
     this.emit();
     return true;
   }
@@ -353,6 +364,7 @@ export class CaptureState extends Emitter {
     // the written calculation takes its saved text with it, so saved text of another record needs a decision first
     this.requireUnblocked();
     const session = this.requireSession();
+    const before = this.text;
     let result: ConfirmResult;
     try {
       result = await this.api.confirm(session);
@@ -366,7 +378,7 @@ export class CaptureState extends Emitter {
       this.session = null;
       this.date = result.session.mealDate;
       this.purpose = "Diary";
-      this.clearSubmittedInput();
+      this.keepAddedSince(before);
     } else {
       this.useSession(result.session);
     }
@@ -448,6 +460,21 @@ export class CaptureState extends Emitter {
   reloadDraft(): void {
     this.readDraft();
     this.emit();
+  }
+
+  // the text that was in the field when a request started leaves with it; words that came meanwhile stay as new input.
+  // a recognised recording joins on a new line, so it is told apart from the text before it; any other edit keeps the
+  // whole field: nothing the server has not seen is dropped
+  private keepAddedSince(before: string): void {
+    const added = this.text.startsWith(`${before}
+`) ? this.text.slice(before.length + 1) : this.text;
+    if (added.trim() === "" || this.text.trim() === before.trim()) {
+      this.clearSubmittedInput();
+      return;
+    }
+
+    this.text = added.trim();
+    this.persist();
   }
 
   private clearSubmittedInput(): void {
