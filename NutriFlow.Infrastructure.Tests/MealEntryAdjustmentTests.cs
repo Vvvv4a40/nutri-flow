@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -26,7 +27,7 @@ public sealed class MealEntryAdjustmentTests
         {
             entrySnapshot = await EntrySnapshotAsync(context, stored.Id);
             sessionSnapshot = await SessionSnapshotAsync(context, stored.MealSessionId);
-            MealEntryChangeResult result = await new DailyDiaryStore(context).UpdateEntryWeightAsync(
+            MealEntryChangeResult result = await new DailyDiaryStore(context, TestUsers.OwnerId).UpdateEntryWeightAsync(
                 stored.Id, 0, 80.0625m, DataQuality.Estimated);
             Assert.Equal(MealEntryChangeKind.Updated, result.Kind);
             StoredMealEntry adjusted = Assert.IsType<StoredMealEntry>(result.Entry);
@@ -40,7 +41,7 @@ public sealed class MealEntryAdjustmentTests
         }
 
         await using NutriFlowDbContext restarted = database.CreateContext();
-        DailyDiaryStore store = new(restarted);
+        DailyDiaryStore store = new(restarted, TestUsers.OwnerId);
         StoredMealEntry restored = Assert.IsType<StoredMealEntry>(await store.FindEntryAsync(stored.Id));
         Assert.Equal(1, restored.Revision);
         AssertEntry(original.WithWeight(80.0625m, DataQuality.Estimated), restored.Entry);
@@ -60,7 +61,7 @@ public sealed class MealEntryAdjustmentTests
         MealEntry original = new("Порция", 3m, new NutritionValues(1m, 1m, 1m, 1m), DataQuality.Exact);
         StoredMealEntry entry = await CreateEntryAsync(database, original);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         MealEntryChangeResult first = await store.UpdateEntryWeightAsync(entry.Id, 0, 2m, DataQuality.Estimated);
         MealEntryChangeResult second = await store.UpdateEntryWeightAsync(entry.Id, 1, 1m);
         MealEntryChangeResult third = await store.UpdateEntryWeightAsync(entry.Id, 2, 3m);
@@ -88,7 +89,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database, CreateMealEntry(originalQuality));
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         MealEntryChangeResult result = await store.UpdateEntryWeightAsync(entry.Id, 0, 80m, weightQuality);
 
         Assert.Equal(expectedQuality, result.Entry!.Entry.Quality);
@@ -102,7 +103,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         Assert.Equal(0, entry.Revision);
         await store.UpdateEntryWeightAsync(entry.Id, 0, 75m);
         string snapshot = await AdjustmentSnapshotAsync(context, entry.Id);
@@ -129,7 +130,7 @@ public sealed class MealEntryAdjustmentTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore store = new(context);
+            DailyDiaryStore store = new(context, TestUsers.OwnerId);
             originalSnapshot = await EntrySnapshotAsync(context, entry.Id);
             MealEntryChangeResult deleted = await store.DeleteEntryAsync(entry.Id, 0);
             Assert.Equal(MealEntryChangeKind.Deleted, deleted.Kind);
@@ -151,7 +152,7 @@ public sealed class MealEntryAdjustmentTests
         }
 
         await using NutriFlowDbContext restarted = database.CreateContext();
-        Assert.Null(await new DailyDiaryStore(restarted).FindEntryAsync(entry.Id));
+        Assert.Null(await new DailyDiaryStore(restarted, TestUsers.OwnerId).FindEntryAsync(entry.Id));
         Assert.Equal(originalSnapshot, await EntrySnapshotAsync(restarted, entry.Id));
         Assert.Equal(tombstoneSnapshot, await AdjustmentSnapshotAsync(restarted, entry.Id));
         Assert.Equal(1, await EntryCountAsync(restarted));
@@ -165,7 +166,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         await store.UpdateEntryWeightAsync(entry.Id, 0, 80.125m, DataQuality.Estimated);
         await store.DeleteEntryAsync(entry.Id, 1);
 
@@ -189,16 +190,13 @@ public sealed class MealEntryAdjustmentTests
         Guid foreignOwner = Guid.NewGuid();
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await context.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
-                """);
+            await TestUsers.AddAsync(context, foreignOwner);
         }
 
         StoredMealEntry local = await CreateEntryAsync(database);
         StoredMealEntry foreign = await CreateEntryAsync(database, ownerId: foreignOwner);
         await using NutriFlowDbContext read = database.CreateContext();
-        DailyDiaryStore localStore = new(read);
+        DailyDiaryStore localStore = new(read, TestUsers.OwnerId);
         DailyDiaryStore foreignStore = new(read, foreignOwner);
 
         Assert.Null(await localStore.FindEntryAsync(foreign.Id));
@@ -229,7 +227,7 @@ public sealed class MealEntryAdjustmentTests
             UPDATE "MealSessions" SET "Status" = {(int)status}, "Purpose" = {(int)purpose}
             WHERE "Id" = {entry.MealSessionId}
             """);
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
 
         Assert.Null(await store.FindEntryAsync(entry.Id));
         Assert.Empty(await store.GetStoredEntriesAsync(MealDate));
@@ -245,7 +243,7 @@ public sealed class MealEntryAdjustmentTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
 
         Assert.Null(await store.FindEntryAsync(99));
         Assert.Equal(MealEntryChangeKind.NotFound, (await store.UpdateEntryWeightAsync(99, 0, 50m)).Kind);
@@ -262,7 +260,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.UpdateEntryWeightAsync(entry.Id, 0, weight));
         Assert.Equal(0, await AdjustmentCountAsync(context));
@@ -278,7 +276,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.UpdateEntryWeightAsync(entry.Id, 0, 50m, quality));
         Assert.Equal(0, await AdjustmentCountAsync(context));
@@ -291,7 +289,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.UpdateEntryWeightAsync(entry.Id, -1, 50m));
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.DeleteEntryAsync(entry.Id, -1));
@@ -309,7 +307,7 @@ public sealed class MealEntryAdjustmentTests
         string original = await EntrySnapshotAsync(context, entry.Id);
 
         ArgumentOutOfRangeException exception = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            new DailyDiaryStore(context).UpdateEntryWeightAsync(entry.Id, 0, 200m));
+            new DailyDiaryStore(context, TestUsers.OwnerId).UpdateEntryWeightAsync(entry.Id, 0, 200m));
         Assert.Equal("weightInGrams", exception.ParamName);
         Assert.Equal(0, await AdjustmentCountAsync(context));
         Assert.Equal(original, await EntrySnapshotAsync(context, entry.Id));
@@ -329,7 +327,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         if (corruption.StartsWith("adjustment", StringComparison.Ordinal))
         {
             await store.UpdateEntryWeightAsync(entry.Id, 0, 80m);
@@ -368,7 +366,7 @@ public sealed class MealEntryAdjustmentTests
         if (alreadyAdjusted)
         {
             await using NutriFlowDbContext setup = database.CreateContext();
-            await new DailyDiaryStore(setup).UpdateEntryWeightAsync(entry.Id, 0, 90m);
+            await new DailyDiaryStore(setup, TestUsers.OwnerId).UpdateEntryWeightAsync(entry.Id, 0, 90m);
             revision = 1;
         }
 
@@ -381,7 +379,7 @@ public sealed class MealEntryAdjustmentTests
         Assert.Single(results, result => result.Kind == MealEntryChangeKind.Updated);
         Assert.Single(results, result => result.Kind == MealEntryChangeKind.RevisionConflict);
         await using NutriFlowDbContext read = database.CreateContext();
-        StoredMealEntry current = Assert.IsType<StoredMealEntry>(await new DailyDiaryStore(read).FindEntryAsync(entry.Id));
+        StoredMealEntry current = Assert.IsType<StoredMealEntry>(await new DailyDiaryStore(read, TestUsers.OwnerId).FindEntryAsync(entry.Id));
         Assert.Equal(revision + 1, current.Revision);
         Assert.Equal(1, await AdjustmentCountAsync(read));
     }
@@ -422,7 +420,7 @@ public sealed class MealEntryAdjustmentTests
         Assert.All(results, result => Assert.Equal(MealEntryChangeKind.Deleted, result.Kind));
         await using NutriFlowDbContext read = database.CreateContext();
         Assert.Equal(1, await AdjustmentCountAsync(read));
-        Assert.Null(await new DailyDiaryStore(read).FindEntryAsync(entry.Id));
+        Assert.Null(await new DailyDiaryStore(read, TestUsers.OwnerId).FindEntryAsync(entry.Id));
         Assert.Equal(1, await read.Database.SqlQuery<int>($"""
             SELECT "Revision" AS "Value" FROM "MealEntryAdjustments" WHERE "MealEntryId" = {entry.Id}
             """).SingleAsync());
@@ -435,7 +433,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         await CreateRejectingTriggerAsync(context, "RejectAdjustment", "INSERT");
 
         await Assert.ThrowsAsync<DbUpdateException>(() => store.UpdateEntryWeightAsync(entry.Id, 0, 80m));
@@ -453,7 +451,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         await store.UpdateEntryWeightAsync(entry.Id, 0, 80m);
         string adjustment = await AdjustmentSnapshotAsync(context, entry.Id);
         await CreateRejectingTriggerAsync(context, "RejectAdjustmentUpdate", "UPDATE");
@@ -470,7 +468,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new(context);
+        DailyDiaryStore store = new(context, TestUsers.OwnerId);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
@@ -488,7 +486,7 @@ public sealed class MealEntryAdjustmentTests
         await database.MigrateAsync();
         StoredMealEntry entry = await CreateEntryAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        await new DailyDiaryStore(context).DeleteEntryAsync(entry.Id, 0);
+        await new DailyDiaryStore(context, TestUsers.OwnerId).DeleteEntryAsync(entry.Id, 0);
 
         PostgresException deletion = await Assert.ThrowsAsync<PostgresException>(() =>
             context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -508,8 +506,8 @@ public sealed class MealEntryAdjustmentTests
         TestDatabase database, MealEntry? entry = null, Guid? ownerId = null)
     {
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore sessions = ownerId.HasValue ? new(context, ownerId.Value) : new(context);
-        DailyDiaryStore diary = ownerId.HasValue ? new(context, ownerId.Value) : new(context);
+        MealSessionStore sessions = new(context, ownerId ?? TestUsers.OwnerId);
+        DailyDiaryStore diary = new(context, ownerId ?? TestUsers.OwnerId);
         StoredMealSession session = await sessions.CreateAsync(
             ["Готовое рагу весит 800 г, съел 100 г"],
             MealSessionStoreTests.CreateReadyDraft(), """{"canConfirm":true}""", PreviewToken,
@@ -530,7 +528,7 @@ public sealed class MealEntryAdjustmentTests
         {
             await signal;
             await using NutriFlowDbContext context = database.CreateContext();
-            DailyDiaryStore store = new(context);
+            DailyDiaryStore store = new(context, TestUsers.OwnerId);
             return deletion ? await store.DeleteEntryAsync(id, revision)
                 : await store.UpdateEntryWeightAsync(id, revision, weight);
         });

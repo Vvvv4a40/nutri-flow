@@ -32,7 +32,7 @@ public sealed class MealWorkflowQueryTests
         await using var factory = baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>
                 services.AddDbContext<NutriFlowDbContext>(options => options.AddInterceptors(counter))));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         counter.Reset();
 
         using HttpResponseMessage create = await client.PostAsJsonAsync(

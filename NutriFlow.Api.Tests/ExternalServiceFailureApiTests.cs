@@ -188,7 +188,7 @@ public sealed class ExternalServiceFailureApiTests
 
     private static async Task<string> ReadSnapshotAsync(ExternalApiFixture fixture)
     {
-        await using AsyncServiceScope scope = fixture.Factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = fixture.Factory.CreateOwnerScope();
         NutriFlowDbContext db = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = db.Database.GetDbConnection();
         await connection.OpenAsync();
@@ -245,7 +245,8 @@ public sealed class ExternalServiceFailureApiTests
                             : TimeSpan.FromMilliseconds(200)));
                 });
             });
-            Client = Factory.CreateClient();
+            // a fixture constructor cannot await; the in-memory server does not need the caller's context
+            Client = Factory.CreateSignedInClientAsync().GetAwaiter().GetResult();
         }
 
         public RecordingTransport Transport { get; } = new();
@@ -255,7 +256,7 @@ public sealed class ExternalServiceFailureApiTests
 
         public async Task AssertStoragePathsAsync()
         {
-            await using AsyncServiceScope scope = Factory.Services.CreateAsyncScope();
+            await using AsyncServiceScope scope = Factory.CreateOwnerScope();
             NutriFlowDbContext db = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             Assert.Equal(
                 new NpgsqlConnectionStringBuilder(_database.ConnectionString).Database,

@@ -11,6 +11,7 @@ using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.LabelPhotos;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Api.Tests;
 
@@ -26,7 +27,7 @@ public sealed class LabelPhotoOwnershipApiTests
                 services.RemoveAll<INutritionLabelReader>();
                 services.AddSingleton<INutritionLabelReader, StaticLabelReader>();
             }));
-        using HttpClient client = uploadFactory.CreateClient();
+        using HttpClient client = await uploadFactory.CreateSignedInClientAsync();
         byte[] content = CreatePhotoContent("image/png");
         using MultipartFormDataContent form = new();
         using ByteArrayContent file = new(content);
@@ -45,7 +46,7 @@ public sealed class LabelPhotoOwnershipApiTests
         AssertPrivateCache(photo);
         Assert.Equal(1, await ReadScalarAsync(factory, """
             SELECT COUNT(*) FROM "LabelPhotos" p
-            JOIN "Users" u ON u."Id" = p."UserId" WHERE u."IsLegacyLocal"
+            JOIN "Users" u ON u."Id" = p."UserId" WHERE u."Email" = 'owner@nutriflow.test'
             """));
         Assert.Equal(0, await ReadScalarAsync(factory, """SELECT COUNT(*) FROM "Products" """));
     }
@@ -58,7 +59,7 @@ public sealed class LabelPhotoOwnershipApiTests
         string mediaType)
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         byte[] content = CreatePhotoContent(mediaType);
         string reference = await SavePhotoAsync(factory, content, mediaType);
         string url = GetPhotoUrl(reference);
@@ -87,7 +88,7 @@ public sealed class LabelPhotoOwnershipApiTests
     public async Task GetPhoto_ForAnotherOwner_IsIndistinguishableFromUnknownPhoto()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         Guid foreignOwner = await AddForeignOwnerAsync(factory);
         string foreignReference = await SavePhotoAsync(
             factory, CreatePhotoContent("image/png"), "image/png", foreignOwner);
@@ -112,7 +113,7 @@ public sealed class LabelPhotoOwnershipApiTests
     public async Task CreateProductFromAnotherOwnersPhoto_RejectsWithoutChangingCatalog()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         Guid foreignOwner = await AddForeignOwnerAsync(factory);
         string foreignReference = await SavePhotoAsync(
             factory, CreatePhotoContent("image/png"), "image/png", foreignOwner);
@@ -141,7 +142,7 @@ public sealed class LabelPhotoOwnershipApiTests
     public async Task GetPhoto_WithServerSelectedOwner_OnlyReturnsThatOwnersFiles()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient localClient = factory.CreateClient();
+        using HttpClient localClient = await factory.CreateSignedInClientAsync();
         Guid foreignOwner = await AddForeignOwnerAsync(factory);
         byte[] content = CreatePhotoContent("image/png");
         string localReference = await SavePhotoAsync(factory, content, "image/png");
@@ -158,7 +159,7 @@ public sealed class LabelPhotoOwnershipApiTests
                     storagePath,
                     foreignOwner));
             }));
-        using HttpClient selectedOwnerClient = selectedOwnerFactory.CreateClient();
+        using HttpClient selectedOwnerClient = await selectedOwnerFactory.CreateSignedInClientAsync();
         using HttpResponseMessage own = await selectedOwnerClient.GetAsync(
             GetPhotoUrl(foreignReference));
         using HttpResponseMessage other = await selectedOwnerClient.GetAsync(
@@ -182,7 +183,7 @@ public sealed class LabelPhotoOwnershipApiTests
         try
         {
             await using TestApiFactory factory = new(seedDemoData: false, labelPhotoPath: photoPath);
-            using HttpClient client = factory.CreateClient();
+            using HttpClient client = await factory.CreateSignedInClientAsync();
             using HttpResponseMessage response = await client.GetAsync(GetPhotoUrl($"label-photo:{fileName}"));
 
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -201,7 +202,7 @@ public sealed class LabelPhotoOwnershipApiTests
         string mediaType,
         Guid? ownerId = null)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         LabelPhotoStore localStore = scope.ServiceProvider.GetRequiredService<LabelPhotoStore>();
         LabelPhotoStore store = localStore;
 
@@ -219,18 +220,15 @@ public sealed class LabelPhotoOwnershipApiTests
     private static async Task<Guid> AddForeignOwnerAsync(TestApiFactory factory)
     {
         Guid ownerId = Guid.NewGuid();
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-        await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({ownerId}, {DateTimeOffset.UtcNow}, FALSE)
-            """);
+        await TestUsers.AddAsync(dbContext, ownerId);
         return ownerId;
     }
 
     private static async Task<string> GetStoragePathAsync(TestApiFactory factory, string reference)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         LabelPhotoStore store = scope.ServiceProvider.GetRequiredService<LabelPhotoStore>();
         StoredLabelPhoto photo = Assert.IsType<StoredLabelPhoto>(await store.FindAsync(reference));
         return Path.GetDirectoryName(photo.FilePath)!;
@@ -238,7 +236,7 @@ public sealed class LabelPhotoOwnershipApiTests
 
     private static async Task<long> ReadScalarAsync(TestApiFactory factory, string sql)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = dbContext.Database.GetDbConnection();
         await dbContext.Database.OpenConnectionAsync();
@@ -249,7 +247,7 @@ public sealed class LabelPhotoOwnershipApiTests
 
     private static async Task<string> ReadRowsSnapshotAsync(TestApiFactory factory, string sql)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = dbContext.Database.GetDbConnection();
         await dbContext.Database.OpenConnectionAsync();

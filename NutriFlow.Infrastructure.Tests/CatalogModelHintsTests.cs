@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -13,7 +14,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         string[] names = Enumerable.Range(0, 120).Select(index => $"Продукт {index:D3}").ToArray();
         foreach (string name in names)
         {
@@ -38,7 +39,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         string[] matches = Enumerable.Range(0, 60).Select(index => $"Гречка варёная {index:D2}").ToArray();
         string[] recent = Enumerable.Range(0, 100).Select(index => $"Продукт {index:D3}").ToArray();
         foreach (string name in matches.Concat(recent))
@@ -62,7 +63,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateProduct(productName));
         foreach (int index in Enumerable.Range(0, 100))
         {
@@ -82,7 +83,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateProduct("Гречка варёная"));
         foreach (int index in Enumerable.Range(0, 100))
         {
@@ -105,7 +106,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         Assert.True(await catalog.AddAsync(CreateProduct("Яблоко", 50m)));
         Assert.True(await catalog.AddAsync(CreateProduct("Яблоко", 80m)));
 
@@ -120,7 +121,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         Product shared = CreateSharedProduct();
         await new ProductLookupService(catalog, new StubExternalProductProvider(shared)).FindByBarcodeAsync(shared.Barcode!);
         StoredProduct storedShared = Assert.IsType<StoredProduct>(await catalog.FindStoredByBarcodeAsync(shared.Barcode!));
@@ -142,7 +143,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog local = new(context);
+        LocalProductCatalog local = new(context, TestUsers.OwnerId);
         Guid otherOwner = await CreateOwnerAsync(context);
         LocalProductCatalog other = new(context, otherOwner);
         StoredProduct stored = Assert.IsType<StoredProduct>(await other.AddStoredAsync(CreateProduct("Чужое молоко")));
@@ -157,7 +158,7 @@ public sealed class CatalogModelHintsTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => catalog.CreateSelectionAliasAsync(int.MaxValue));
 
@@ -172,7 +173,7 @@ public sealed class CatalogModelHintsTests
         int id;
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            LocalProductCatalog catalog = new(context);
+            LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
 
             StoredProduct stored = Assert.IsType<StoredProduct>(await catalog.AddStoredAsync(CreateProduct("Молоко", 60.125m)));
 
@@ -185,7 +186,7 @@ public sealed class CatalogModelHintsTests
         }
 
         await using NutriFlowDbContext reopened = database.CreateContext();
-        StoredProduct found = Assert.IsType<StoredProduct>(await new LocalProductCatalog(reopened).FindByIdAsync(id));
+        StoredProduct found = Assert.IsType<StoredProduct>(await new LocalProductCatalog(reopened, TestUsers.OwnerId).FindByIdAsync(id));
         Assert.Equal(id, found.Id);
         Assert.Equal("Молоко", found.Product.Name);
         Assert.Equal(60.125m, found.Product.NutritionPer100Grams.Calories);
@@ -203,10 +204,7 @@ public sealed class CatalogModelHintsTests
     private static async Task<Guid> CreateOwnerAsync(NutriFlowDbContext context)
     {
         Guid owner = Guid.NewGuid();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, owner);
         return owner;
     }
 

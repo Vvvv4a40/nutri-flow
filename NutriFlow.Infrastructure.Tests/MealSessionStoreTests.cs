@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -20,7 +21,7 @@ public sealed class MealSessionStoreTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession first = await store.CreateAsync(
             ["Первое блюдо"],
             CreateReadyDraft(),
@@ -57,7 +58,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext createContext = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(createContext);
+            MealSessionStore store = new MealSessionStore(createContext, TestUsers.OwnerId);
             (created, bool wasCreated) = await store.CreateWithIdempotencyKeyAsync(
                 ["Первоначальное сообщение"],
                 CreateReadyDraft(),
@@ -75,7 +76,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext retryContext = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(retryContext);
+            MealSessionStore store = new MealSessionStore(retryContext, TestUsers.OwnerId);
             StoredMealSession found = Assert.IsType<StoredMealSession>(
                 await store.FindByIdempotencyKeyAsync(key));
             Assert.Equal(created.Id, found.Id);
@@ -111,12 +112,9 @@ public sealed class MealSessionStoreTests
         Guid otherOwnerId = Guid.NewGuid();
         Guid requestKey = Guid.NewGuid();
         await using NutriFlowDbContext context = database.CreateContext();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({otherOwnerId}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, otherOwnerId);
 
-        MealSessionStore localStore = new(context);
+        MealSessionStore localStore = new(context, TestUsers.OwnerId);
         MealSessionStore otherStore = new(context, otherOwnerId);
         (StoredMealSession localSession, bool localCreated) =
             await localStore.CreateWithIdempotencyKeyAsync(
@@ -187,7 +185,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             created = await store.CreateAsync(
                 ["Добавил примерно 600 г говядины", "Вес масла не помню"],
                 draft,
@@ -198,7 +196,7 @@ public sealed class MealSessionStoreTests
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        MealSessionStore readStore = new MealSessionStore(readContext);
+        MealSessionStore readStore = new MealSessionStore(readContext, TestUsers.OwnerId);
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
             await readStore.FindAsync(created.Id));
 
@@ -248,7 +246,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             initial = await store.CreateAsync(
                 ["Начал готовить"],
                 CreateIncompleteDraft(),
@@ -262,7 +260,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             await store.ReplaceDraftAsync(
                 initial.Id,
                 InitialToken,
@@ -275,7 +273,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(initial.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(initial.Id));
 
         Assert.Equal(
             ["Начал готовить", "Готовое блюдо весит 800 г"],
@@ -299,7 +297,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            StoredMealSession session = await new MealSessionStore(context).CreateAsync(
+            StoredMealSession session = await new MealSessionStore(context, TestUsers.OwnerId).CreateAsync(
                 ["Готовлю рагу"],
                 CreateReadyDraft(),
                 "{}",
@@ -311,7 +309,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await new MealSessionStore(context).ReplaceDraftAsync(
+            await new MealSessionStore(context, TestUsers.OwnerId).ReplaceDraftAsync(
                 sessionId,
                 InitialToken,
                 ["Готовлю рагу", "Добавил масло"],
@@ -327,7 +325,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(sessionId));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(sessionId));
 
         Assert.Equal(["Готовлю рагу", "Добавил масло"], restored.Messages);
         Assert.Equal(requestHash, restored.MessageRequestHashes[requestKey]);
@@ -345,7 +343,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            session = await new MealSessionStore(context).CreateAsync(
+            session = await new MealSessionStore(context, TestUsers.OwnerId).CreateAsync(
                 ["Готовлю рагу"],
                 CreateReadyDraft(),
                 "{}",
@@ -356,7 +354,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await new MealSessionStore(context).ReplaceDraftAsync(
+            await new MealSessionStore(context, TestUsers.OwnerId).ReplaceDraftAsync(
                 session.Id,
                 InitialToken,
                 ["Готовлю рагу", "Добавил масло"],
@@ -373,7 +371,7 @@ public sealed class MealSessionStoreTests
         await using (NutriFlowDbContext context = database.CreateContext())
         {
             await Assert.ThrowsAsync<MealSessionConflictException>(() =>
-                new MealSessionStore(context).ReplaceDraftAsync(
+                new MealSessionStore(context, TestUsers.OwnerId).ReplaceDraftAsync(
                     session.Id,
                     InitialToken,
                     ["Готовлю рагу", "Изменённое сообщение"],
@@ -389,7 +387,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(session.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(session.Id));
 
         Assert.Equal(["Готовлю рагу", "Добавил масло"], restored.Messages);
         Assert.Equal(UpdatedToken, restored.PreviewToken);
@@ -407,7 +405,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            session = await new MealSessionStore(context).CreateAsync(
+            session = await new MealSessionStore(context, TestUsers.OwnerId).CreateAsync(
                 ["Готовлю рагу"],
                 CreateReadyDraft(),
                 "{}",
@@ -418,7 +416,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await new MealSessionStore(context).ReplaceDraftAsync(
+            await new MealSessionStore(context, TestUsers.OwnerId).ReplaceDraftAsync(
                 session.Id,
                 InitialToken,
                 ["Готовлю рагу", "Добавил масло"],
@@ -434,7 +432,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await new MealSessionStore(context).ReplaceDraftAsync(
+            await new MealSessionStore(context, TestUsers.OwnerId).ReplaceDraftAsync(
                 session.Id,
                 UpdatedToken,
                 ["Готовлю рагу", "Добавил масло", "И немного соли"],
@@ -446,7 +444,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(session.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(session.Id));
 
         Assert.Equal(3, restored.Messages.Count);
         Assert.Equal(new string('A', 64), restored.MessageRequestHashes[requestKey]);
@@ -459,7 +457,7 @@ public sealed class MealSessionStoreTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await store.CreateAsync(
             ["Готовлю рагу"],
             CreateReadyDraft(),
@@ -504,7 +502,7 @@ public sealed class MealSessionStoreTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await store.CreateAsync(
             ["Готовлю рагу"],
             CreateReadyDraft(),
@@ -531,7 +529,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             initial = await store.CreateAsync(
                 ["Готовлю рагу"],
                 CreateReadyDraft(),
@@ -543,7 +541,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             await store.UpdatePreviewAsync(
                 initial.Id,
                 InitialToken,
@@ -554,7 +552,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession restored = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(initial.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(initial.Id));
 
         Assert.Equal(initial.Messages, restored.Messages);
         Assert.Equal(
@@ -574,7 +572,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            MealSessionStore store = new MealSessionStore(context);
+            MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
             session = await store.CreateAsync(
                 ["Готовое рагу 800 г, съел 200 г"],
                 CreateReadyDraft(),
@@ -586,7 +584,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore diary = new DailyDiaryStore(context);
+            DailyDiaryStore diary = new DailyDiaryStore(context, TestUsers.OwnerId);
             MealSessionConfirmationResult result = await diary.ConfirmSessionAsync(
                 session.Id,
                 InitialToken,
@@ -596,7 +594,7 @@ public sealed class MealSessionStoreTests
         }
 
         await using NutriFlowDbContext editContext = database.CreateContext();
-        MealSessionStore editStore = new MealSessionStore(editContext);
+        MealSessionStore editStore = new MealSessionStore(editContext, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<MealSessionConflictException>(() =>
             editStore.ReplaceDraftAsync(
@@ -625,7 +623,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext createContext = database.CreateContext())
         {
-            initial = await new MealSessionStore(createContext).CreateAsync(
+            initial = await new MealSessionStore(createContext, TestUsers.OwnerId).CreateAsync(
                 ["Готовлю рагу"],
                 CreateReadyDraft(),
                 """{"version":1}""",
@@ -636,7 +634,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext firstContext = database.CreateContext())
         {
-            await new MealSessionStore(firstContext).UpdatePreviewAsync(
+            await new MealSessionStore(firstContext, TestUsers.OwnerId).UpdatePreviewAsync(
                 initial.Id,
                 InitialToken,
                 """{"version":2}""",
@@ -646,7 +644,7 @@ public sealed class MealSessionStoreTests
 
         await using (NutriFlowDbContext staleContext = database.CreateContext())
         {
-            MealSessionStore staleStore = new MealSessionStore(staleContext);
+            MealSessionStore staleStore = new MealSessionStore(staleContext, TestUsers.OwnerId);
 
             await Assert.ThrowsAsync<MealSessionConflictException>(() =>
                 staleStore.UpdatePreviewAsync(
@@ -659,7 +657,7 @@ public sealed class MealSessionStoreTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         StoredMealSession actual = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(initial.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(initial.Id));
 
         Assert.Equal("""{"version":2}""", actual.PreviewJson);
         Assert.Equal(UpdatedToken, actual.PreviewToken);

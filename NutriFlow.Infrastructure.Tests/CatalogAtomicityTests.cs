@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -18,7 +19,7 @@ public sealed class CatalogAtomicityTests
         Product original = CreateProduct("Original milk", 61m, DataQuality.Estimated);
         Product reviewed = CreateProduct("Reviewed milk", 60m, DataQuality.Verified);
         await using NutriFlowDbContext initialContext = database.CreateContext();
-        await new LocalProductCatalog(initialContext).AddAsync(original);
+        await new LocalProductCatalog(initialContext, TestUsers.OwnerId).AddAsync(original);
 
         using CancellationTokenSource cancellation = new CancellationTokenSource();
         AliasSaveFailureInterceptor interceptor = new AliasSaveFailureInterceptor(
@@ -29,7 +30,7 @@ public sealed class CatalogAtomicityTests
                 .AddInterceptors(interceptor)
                 .Options;
         await using NutriFlowDbContext context = new NutriFlowDbContext(options);
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(new Product(
             "Unrelated product",
             new NutritionValues(100m, 10m, 5m, 4m),
@@ -68,7 +69,7 @@ public sealed class CatalogAtomicityTests
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         Product persisted = Assert.Single(
-            await new LocalProductCatalog(readContext).FindByNameAsync(original.Name));
+            await new LocalProductCatalog(readContext, TestUsers.OwnerId).FindByNameAsync(original.Name));
         Assert.Equal(reviewed.Name, persisted.Name);
     }
 
@@ -80,7 +81,7 @@ public sealed class CatalogAtomicityTests
         Product reviewed = CreateProduct("Reviewed milk", 60m, DataQuality.Verified);
         await using (NutriFlowDbContext setup = database.CreateContext())
         {
-            await new LocalProductCatalog(setup).AddAsync(original);
+            await new LocalProductCatalog(setup, TestUsers.OwnerId).AddAsync(original);
         }
 
         // a plain insert does not wait for the upgrade: its foreign key lock is compatible with the update lock
@@ -91,7 +92,7 @@ public sealed class CatalogAtomicityTests
                 INSERT INTO "ProductAliases" ("UserId", "ProductId", "Name", "NormalizedName")
                 SELECT u."Id", p."Id", 'Original milk', 'ORIGINAL MILK'
                 FROM "Users" u CROSS JOIN "Products" p
-                WHERE u."IsLegacyLocal" AND p."Barcode" = '12345678'
+                WHERE u."Email" = 'owner@nutriflow.test' AND p."Barcode" = '12345678'
                 """, cancellationToken);
         });
         DbContextOptions<NutriFlowDbContext> options =
@@ -100,14 +101,14 @@ public sealed class CatalogAtomicityTests
                 .AddInterceptors(interceptor)
                 .Options;
         await using NutriFlowDbContext context = new NutriFlowDbContext(options);
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
 
         Assert.True(await catalog.AddAsync(reviewed).WaitAsync(TimeSpan.FromSeconds(20)));
 
         Assert.True(interceptor.Executed);
         Assert.Null(context.Database.CurrentTransaction);
         await using NutriFlowDbContext readContext = database.CreateContext();
-        LocalProductCatalog readCatalog = new LocalProductCatalog(readContext);
+        LocalProductCatalog readCatalog = new LocalProductCatalog(readContext, TestUsers.OwnerId);
         Product upgraded = Assert.IsType<Product>(await readCatalog.FindByBarcodeAsync(reviewed.Barcode!));
         Assert.Equal(reviewed.Name, upgraded.Name);
         Assert.Equal(DataQuality.Verified, upgraded.Source.Quality);
@@ -122,7 +123,7 @@ public sealed class CatalogAtomicityTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
 
         await catalog.AddAsync(CreateProduct("First name", 61m, DataQuality.Unknown));
         Assert.True(await catalog.AddAsync(CreateProduct("Second name", 62m, DataQuality.Estimated)));
@@ -147,7 +148,7 @@ public sealed class CatalogAtomicityTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext concurrentContext = database.CreateContext();
-        LocalProductCatalog concurrentCatalog = new LocalProductCatalog(concurrentContext);
+        LocalProductCatalog concurrentCatalog = new LocalProductCatalog(concurrentContext, TestUsers.OwnerId);
         await concurrentCatalog.AddAsync(CreateProduct("Original milk", 61m, DataQuality.Unknown));
         Product concurrent = CreateProduct("Concurrent milk", 62m, concurrentQuality);
         Product incoming = CreateProduct("Incoming milk", 63m, incomingQuality);
@@ -162,7 +163,7 @@ public sealed class CatalogAtomicityTests
                 .AddInterceptors(interceptor)
                 .Options;
         await using NutriFlowDbContext context = new NutriFlowDbContext(options);
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
 
         Assert.Equal(expectedUpgrade, await catalog.AddAsync(incoming));
 

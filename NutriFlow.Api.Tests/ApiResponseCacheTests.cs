@@ -26,7 +26,7 @@ public sealed class ApiResponseCacheTests
     public async Task SuccessfulGet_DisablesPrivateAndSharedHttpCaching(string path)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.GetAsync(path);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -43,7 +43,7 @@ public sealed class ApiResponseCacheTests
         string method, string path, string? body, string? mediaType, int status)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpRequestMessage request = new(new HttpMethod(method), path);
         if (body is not null)
         {
@@ -60,7 +60,7 @@ public sealed class ApiResponseCacheTests
     public async Task DiaryChanges_PreserveEtagsAndDisableCachingForEveryOutcome()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage creation = await client.PostAsJsonAsync(
             "/api/meal-sessions", new CreateMealSessionRequest(DemoMessages, MealDate));
         Assert.Equal(HttpStatusCode.Created, creation.StatusCode);
@@ -115,7 +115,7 @@ public sealed class ApiResponseCacheTests
     public async Task UnhandledException_KeepsCachePolicyAfterResponseIsCleared()
     {
         await using TestApiFactory factory = new(parser: new FailingParser(), environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/meal-sessions", new CreateMealSessionRequest(DemoMessages, MealDate));
 
@@ -129,7 +129,7 @@ public sealed class ApiResponseCacheTests
     public async Task UnavailableExternalService_DisablesCaching()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using MultipartFormDataContent content = new();
         using ByteArrayContent audio = new(Encoding.ASCII.GetBytes("RIFF0000WAVE0000"));
         audio.Headers.ContentType = new("audio/wav");
@@ -144,7 +144,7 @@ public sealed class ApiResponseCacheTests
     public async Task RateLimitRejection_KeepsCachePolicy()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         for (int attempt = 0; attempt < 12; attempt++)
         {
             using HttpResponseMessage allowed = await client.PostAsJsonAsync(
@@ -169,7 +169,7 @@ public sealed class ApiResponseCacheTests
     public async Task NonApiRoutes_DoNotReceiveApiCachePolicy(string path, int status)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.GetAsync(path);
 
         Assert.Equal((HttpStatusCode)status, response.StatusCode);

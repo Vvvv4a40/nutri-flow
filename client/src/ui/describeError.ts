@@ -22,6 +22,9 @@ function describeProblem(error: ApiException): string {
       : `Сервис распознавания занят. Повторите через ${error.retryAfterSeconds} с.`;
   }
 
+  // the sign-in screen takes over at once; the text is for the moment before it does
+  if (error.code === "unauthorized") return "Войдите снова: вход устарел. Набранный текст сохранён.";
+
   if (error.code === "too_many_requests") {
     return error.retryAfterSeconds === null
       ? "Слишком много запросов подряд. Подождите минуту и повторите."

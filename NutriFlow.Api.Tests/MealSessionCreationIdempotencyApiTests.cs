@@ -25,7 +25,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     public async Task OpenApi_DescribesOptionalIdempotencyHeader()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using JsonDocument document = JsonDocument.Parse(
             await client.GetStringAsync("/openapi/v1.json"));
         JsonElement parameters = document.RootElement
@@ -50,7 +50,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string key = Guid.NewGuid().ToString("D");
         CreateMealSessionRequest request = new(DemoMessages, MealDate);
 
@@ -72,7 +72,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string key = Guid.NewGuid().ToString("D");
 
         using HttpResponseMessage first = await PostSessionAsync(
@@ -99,7 +99,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string key = Guid.NewGuid().ToString("D");
         CreateMealSessionRequest request = new(
             ["Добавил 500 г макарон.", "Готовое блюдо весит 900 г.", "Съел 300 г."],
@@ -136,7 +136,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
             await using (TestApiFactory firstFactory = new(
                 connectionString: restartDatabase.ConnectionString, parser: parser))
             {
-                using HttpClient client = firstFactory.CreateClient();
+                using HttpClient client = await firstFactory.CreateSignedInClientAsync();
                 using HttpResponseMessage first = await PostSessionAsync(client, request, key);
                 Assert.Equal(HttpStatusCode.Created, first.StatusCode);
                 sessionId = (await ReadSessionAsync(first)).Id;
@@ -145,7 +145,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
             await using (TestApiFactory secondFactory = new(
                 connectionString: restartDatabase.ConnectionString, parser: parser))
             {
-                using HttpClient client = secondFactory.CreateClient();
+                using HttpClient client = await secondFactory.CreateSignedInClientAsync();
                 using HttpResponseMessage repeated = await PostSessionAsync(client, request, key);
                 Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
                 Assert.Equal(sessionId, (await ReadSessionAsync(repeated)).Id);
@@ -164,7 +164,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         BarrierParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string key = Guid.NewGuid().ToString("D");
         CreateMealSessionRequest request = new(DemoMessages, MealDate);
 
@@ -185,7 +185,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
                 (await ReadSessionAsync(responses[1])).Id);
             Assert.Equal(2, parser.CallCount);
 
-            using IServiceScope scope = factory.Services.CreateScope();
+            await using AsyncServiceScope scope = factory.CreateOwnerScope();
             NutriFlowDbContext database = scope.ServiceProvider
                 .GetRequiredService<NutriFlowDbContext>();
             int count = await database.Database
@@ -209,7 +209,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await PostSessionAsync(
             client, new CreateMealSessionRequest(DemoMessages, MealDate), key);
@@ -223,7 +223,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpRequestMessage request = new(HttpMethod.Post, "/api/meal-sessions")
         {
             Content = JsonContent.Create(new CreateMealSessionRequest(DemoMessages, MealDate))
@@ -243,7 +243,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await PostSessionAsync(
             client,
@@ -258,7 +258,7 @@ public sealed class MealSessionCreationIdempotencyApiTests
     public async Task MissingKey_KeepsPreviousCreateBehavior()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         CreateMealSessionRequest request = new(DemoMessages, MealDate);
 
         using HttpResponseMessage first = await PostSessionAsync(client, request, null);

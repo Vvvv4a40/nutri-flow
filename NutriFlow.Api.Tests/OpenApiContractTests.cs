@@ -17,6 +17,21 @@ public sealed class OpenApiContractTests
         using JsonDocument document = await ReadOpenApiAsync(factory, client);
         string[] expectedOperations =
         [
+            "post /api/auth/register Register",
+            "post /api/auth/login Login",
+            "post /api/auth/confirm-email ConfirmEmail",
+            "post /api/auth/resend-confirmation ResendConfirmation",
+            "post /api/auth/forgot-password ForgotPassword",
+            "post /api/auth/reset-password ResetPassword",
+            "post /api/auth/logout Logout",
+            "get /api/auth/me GetCurrentAccount",
+            "delete /api/account DeleteAccount",
+            "get /api/account/settings GetAccountSettings",
+            "put /api/account/settings/theme SetAccountTheme",
+            "put /api/account/settings/pending-meal-session SetPendingMealSession",
+            "post /api/admin/invites CreateInvite",
+            "get /api/admin/invites ListInvites",
+            "post /api/admin/invites/{id}/disable DisableInvite",
             "get /api/capabilities GetApplicationCapabilities",
             "post /api/meal-sessions CreateMealSession",
             "get /api/meal-sessions/{id} GetMealSession",
@@ -68,14 +83,17 @@ public sealed class OpenApiContractTests
     [Fact]
     public async Task Capabilities_UsesTheSameRequiredCamelCaseFieldsInJsonAndOpenApi()
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false,
-            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
-        using HttpClient client = factory.CreateClient();
+        // capabilities need a signed-in account; the document is read from a server without a database
+        await using TestApiFactory factory = new(seedDemoData: false);
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.GetAsync("/api/capabilities");
         await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
         using JsonDocument capabilities = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        using JsonDocument document = await ReadOpenApiAsync(factory, client);
+        await using TestApiFactory documentFactory = new(applyMigrations: false, seedDemoData: false,
+            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
+        using HttpClient documentClient = documentFactory.CreateClient();
+        using JsonDocument document = await ReadOpenApiAsync(documentFactory, documentClient);
         JsonElement schema = GetSchema(document, "ApplicationCapabilitiesResponse");
         string[] fields = ["aiProvider", "supportsFreeText", "supportsLabelPhotos", "supportsSpeechTranscription"];
 

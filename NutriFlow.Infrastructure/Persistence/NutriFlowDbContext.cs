@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 
 namespace NutriFlow.Infrastructure.Persistence;
 
-public sealed class NutriFlowDbContext : DbContext
+// users, logins and tokens come from Identity; roles are not used, the administrator is chosen by configuration
+public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
 {
     public NutriFlowDbContext(DbContextOptions<NutriFlowDbContext> options)
         : base(options)
@@ -16,12 +19,10 @@ public sealed class NutriFlowDbContext : DbContext
     internal DbSet<MealEntryRecord> MealEntries => Set<MealEntryRecord>();
     internal DbSet<MealEntryAdjustmentRecord> MealEntryAdjustments => Set<MealEntryAdjustmentRecord>();
     internal DbSet<DailyGoalRecord> DailyGoals => Set<DailyGoalRecord>();
-    internal DbSet<UserRecord> Users => Set<UserRecord>();
     internal DbSet<LabelPhotoRecord> LabelPhotos => Set<LabelPhotoRecord>();
     internal DbSet<SavedDishRecord> SavedDishes => Set<SavedDishRecord>();
-
-    // the only owner until accounts arrive; the initial migration creates it
-    internal static readonly Guid LegacyLocalUserId = new("6f1d4c3e-2b7a-4f0e-9c58-1a2b3c4d5e6f");
+    internal DbSet<InviteRecord> Invites => Set<InviteRecord>();
+    internal DbSet<UserSettingsRecord> UserSettings => Set<UserSettingsRecord>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -33,19 +34,36 @@ public sealed class NutriFlowDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
-        modelBuilder.Entity<UserRecord>(entity =>
+        modelBuilder.Entity<AppUser>(entity =>
         {
             entity.ToTable("Users");
-            entity.HasKey(user => user.Id);
-            entity.HasIndex(user => user.IsLegacyLocal)
-                .IsUnique()
-                .HasFilter("\"IsLegacyLocal\" = TRUE");
-            entity.HasData(new UserRecord
-            {
-                Id = LegacyLocalUserId,
-                CreatedAtUtc = new DateTimeOffset(2026, 11, 11, 0, 0, 0, TimeSpan.Zero),
-                IsLegacyLocal = true
-            });
+            // Identity checks uniqueness in code; the index closes the race of two registrations with one address
+            entity.HasIndex(user => user.NormalizedEmail).IsUnique();
+        });
+        modelBuilder.Entity<IdentityUserClaim<Guid>>().ToTable("UserClaims");
+        modelBuilder.Entity<IdentityUserLogin<Guid>>().ToTable("UserLogins");
+        modelBuilder.Entity<IdentityUserToken<Guid>>().ToTable("UserTokens");
+
+        modelBuilder.Entity<InviteRecord>(entity =>
+        {
+            entity.ToTable("Invites");
+            entity.HasKey(invite => invite.Id);
+            entity.Property(invite => invite.Code)
+                .HasMaxLength(32)
+                .IsRequired();
+            entity.HasIndex(invite => invite.Code).IsUnique();
+            entity.Property(invite => invite.Note).HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<UserSettingsRecord>(entity =>
+        {
+            entity.ToTable("UserSettings");
+            entity.HasKey(settings => settings.UserId);
+            entity.Property(settings => settings.Theme).HasMaxLength(32);
+            entity.HasOne<AppUser>()
+                .WithOne()
+                .HasForeignKey<UserSettingsRecord>(settings => settings.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<LabelPhotoRecord>(entity =>
@@ -53,7 +71,7 @@ public sealed class NutriFlowDbContext : DbContext
             entity.ToTable("LabelPhotos");
             entity.HasKey(photo => photo.FileName);
             entity.Property(photo => photo.FileName).HasMaxLength(37);
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(photo => photo.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -63,7 +81,7 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("Products");
             entity.HasKey(product => product.Id);
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(product => product.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -99,7 +117,7 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("ProductAliases");
             entity.HasKey(alias => alias.Id);
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(alias => alias.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -126,7 +144,7 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("MealSessions");
             entity.HasKey(session => session.Id);
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(session => session.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -187,7 +205,7 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("SavedDishes");
             entity.HasKey(dish => dish.Id);
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(dish => dish.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
@@ -210,7 +228,7 @@ public sealed class NutriFlowDbContext : DbContext
         {
             entity.ToTable("DailyGoals");
             entity.HasKey(goal => new { goal.UserId, goal.Date });
-            entity.HasOne<UserRecord>()
+            entity.HasOne<AppUser>()
                 .WithMany()
                 .HasForeignKey(goal => goal.UserId)
                 .OnDelete(DeleteBehavior.Restrict);

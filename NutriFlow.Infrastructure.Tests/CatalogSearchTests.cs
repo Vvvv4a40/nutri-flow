@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -84,7 +85,7 @@ public sealed class CatalogSearchTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreatePersonal("Яблоко", 50m));
         await catalog.AddAsync(CreatePersonal("Яблоко", 60m));
 
@@ -109,10 +110,7 @@ public sealed class CatalogSearchTests
     {
         Guid owner = Guid.NewGuid();
         await using NutriFlowDbContext context = database.CreateContext();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, owner);
         return owner;
     }
 

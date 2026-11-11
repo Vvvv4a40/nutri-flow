@@ -27,7 +27,7 @@ public sealed class SavedDishWorkflowApiTests
     public async Task CreateDish_WithoutEatenPortion_SavesCompositionWithoutChangingDiary()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         MealSessionResponse session = await CreateSessionAsync(client, DishMessages);
         Assert.Equal("CreateDish", session.Purpose);
@@ -62,7 +62,7 @@ public sealed class SavedDishWorkflowApiTests
     public async Task Diary_NaturallyReferencesSavedDish_UsesItsComputedNutritionAndQuality()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         SavedDishResponse saved = (await ConfirmAsync(
             client, await CreateSessionAsync(client, DishMessages))).SavedDish!;
 
@@ -95,7 +95,7 @@ public sealed class SavedDishWorkflowApiTests
     public async Task ConfirmDish_ConcurrentRequestsAndRepeat_CreateExactlyOneSavedDish()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, DishMessages);
         HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, 4)
             .Select(_ => client.PostAsJsonAsync(
@@ -142,14 +142,14 @@ public sealed class SavedDishWorkflowApiTests
         {
             await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = first.CreateClient();
+                using HttpClient client = await first.CreateSignedInClientAsync();
                 session = await CreateSessionAsync(client, DishMessages);
                 saved = (await ConfirmAsync(client, session)).SavedDish!;
             }
 
             await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = second.CreateClient();
+                using HttpClient client = await second.CreateSignedInClientAsync();
                 ConfirmMealSessionResponse repeated = await ConfirmAsync(client, session);
                 Assert.Equal("AlreadyConfirmed", repeated.Outcome);
                 Assert.Equal(saved, repeated.SavedDish);
@@ -167,12 +167,12 @@ public sealed class SavedDishWorkflowApiTests
     public async Task SavedDish_AfterIngredientCatalogChanges_KeepsReviewedSourcesAndNutrition()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         SavedDishResponse saved = (await ConfirmAsync(
             client, await CreateSessionAsync(client, DishMessages))).SavedDish!;
         string before = await client.GetStringAsync($"/api/saved-dishes/{saved.Id}");
 
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             int changed = await database.Database.ExecuteSqlRawAsync("""
@@ -193,7 +193,7 @@ public sealed class SavedDishWorkflowApiTests
     public async Task Diary_WithoutPortion_RemainsBlockedAndDoesNotSaveDish()
     {
         await using TestApiFactory factory = new(parser: new DelegateParser(_ => CreateDraft()));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(
             client, ["Состав блюда без съеденной порции."], MealSessionPurpose.Diary);
 
@@ -218,7 +218,7 @@ public sealed class SavedDishWorkflowApiTests
         string status)
     {
         await using TestApiFactory factory = new(parser: new DelegateParser(_ => CreateIncompleteDraft(missing)));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Неполное блюдо."]);
 
         Assert.False(session.CanConfirm);
@@ -237,7 +237,7 @@ public sealed class SavedDishWorkflowApiTests
     {
         await using TestApiFactory factory = new(parser: new DelegateParser(_ =>
             new MealDraft([CreateDraft().Dishes[0], CreateDraft("Второе блюдо").Dishes[0]], [])));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Два разных блюда."]);
 
         Assert.False(session.CanConfirm);
@@ -254,7 +254,7 @@ public sealed class SavedDishWorkflowApiTests
         string name = new string('\u0344', 200);
         Assert.Equal(400, name.Normalize().Length);
         await using TestApiFactory factory = new(parser: new DelegateParser(_ => CreateDraft(name)));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Блюдо с длинным названием."]);
 
         Assert.False(session.CanConfirm);
@@ -273,7 +273,7 @@ public sealed class SavedDishWorkflowApiTests
             [new DishDraft("Слишком концентрированное блюдо",
                 [new IngredientDraft("Демо-продукт A", 100m)],
                 0.01m, DataQuality.Exact, [])], [])));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Итоговый вес слишком мал."]);
 
         Assert.False(session.CanConfirm);
@@ -289,7 +289,7 @@ public sealed class SavedDishWorkflowApiTests
     public async Task CreateDish_WithEatingDetails_DoesNotTurnThemIntoDiaryEntries()
     {
         await using TestApiFactory factory = new(parser: new DelegateParser(_ => CreateDraft(withPortion: true)));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Приготовил и попробовал блюдо."]);
 
         Assert.True(session.CanConfirm);
@@ -305,7 +305,7 @@ public sealed class SavedDishWorkflowApiTests
     {
         DelegateParser parser = new(_ => CreateDraft(withPortion: true));
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         Guid key = Guid.NewGuid();
         using HttpResponseMessage created = await PostSessionAsync(
             client, ["Одинаковая история."], MealSessionPurpose.Diary, key);
@@ -330,14 +330,14 @@ public sealed class SavedDishWorkflowApiTests
         string[] messages = ["Прежний дневниковый запрос."];
         DelegateParser parser = new(_ => CreateDraft(withPortion: true));
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         Guid key = Guid.NewGuid();
         using HttpResponseMessage created = await PostSessionAsync(
             client, messages, MealSessionPurpose.Diary, key);
         MealSessionResponse session = await ReadAsync<MealSessionResponse>(created);
         string originalHash = Convert.ToHexString(SHA256.HashData(
             JsonSerializer.SerializeToUtf8Bytes(new { Messages = messages, MealDate })));
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
 
         Assert.Equal(originalHash, await database.Database.SqlQuery<string>($"""
@@ -356,7 +356,7 @@ public sealed class SavedDishWorkflowApiTests
         DelegateParser parser = new(session => CreateDraft(
             name: "Мой омлет", withPortion: session.Purpose == MealSessionPurpose.Diary));
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse dish = await CreateSessionAsync(client, ["Готовлю свой омлет."]);
         Assert.Equal(MealSessionPurpose.CreateDish, parser.LastSession!.Purpose);
         Assert.Empty(parser.LastSession.SavedDishNames);
@@ -376,7 +376,7 @@ public sealed class SavedDishWorkflowApiTests
         DelegateParser parser = new(session => CreateDraft(
             session.InputEvents.Count > 1 ? "Новое название" : "Омлет"));
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await ConfirmAsync(client, await CreateSessionAsync(client, ["Первый омлет."]));
         MealSessionResponse duplicate = await CreateSessionAsync(client, ["Второй омлет."]);
         using HttpResponseMessage conflict = await PostConfirmationAsync(client, duplicate);
@@ -405,9 +405,9 @@ public sealed class SavedDishWorkflowApiTests
     public async Task SavedName_WithDifferentCatalogNutrition_RequiresDisambiguation()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await ConfirmAsync(client, await CreateSessionAsync(client, DishMessages));
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             LocalProductCatalog catalog = scope.ServiceProvider.GetRequiredService<LocalProductCatalog>();
             await catalog.AddAsync(new Product(
@@ -433,15 +433,12 @@ public sealed class SavedDishWorkflowApiTests
         DelegateParser parser = new(session => CreateDraft(
             session.InputEvents[0].Text == "Чужое блюдо." ? "Чужой омлет" : "Мой омлет"));
         await using TestApiFactory factory = new(parser: parser, seedDemoData: false);
-        using HttpClient localClient = factory.CreateClient();
+        using HttpClient localClient = await factory.CreateSignedInClientAsync();
         Guid foreignOwner = Guid.NewGuid();
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-            await database.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
-                """);
+            await TestUsers.AddAsync(database, foreignOwner);
             await AddTestProductAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
             await AddTestProductAsync(new LocalProductCatalog(database, foreignOwner));
         }
@@ -464,7 +461,7 @@ public sealed class SavedDishWorkflowApiTests
                 services.AddScoped(serviceProvider => new SavedDishStore(
                     serviceProvider.GetRequiredService<NutriFlowDbContext>(), foreignOwner));
             }));
-        using HttpClient foreignClient = foreignFactory.CreateClient();
+        using HttpClient foreignClient = await foreignFactory.CreateSignedInClientAsync();
         SavedDishResponse foreign = (await ConfirmAsync(
             foreignClient, await CreateSessionAsync(foreignClient, ["Чужое блюдо."]))).SavedDish!;
 

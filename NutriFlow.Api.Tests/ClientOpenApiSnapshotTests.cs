@@ -14,7 +14,7 @@ public sealed class ClientOpenApiSnapshotTests
     public async Task ClientSnapshot_MatchesTheDocumentTheServerPublishes()
     {
         await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string current = Normalize(await client.GetStringAsync("/openapi/v1.json"));
         string path = Path.Combine(FindRepositoryRoot(), "client", "openapi.json");
 

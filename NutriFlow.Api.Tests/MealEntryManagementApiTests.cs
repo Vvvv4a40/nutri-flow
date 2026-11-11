@@ -29,7 +29,7 @@ public sealed class MealEntryManagementApiTests
     public async Task GetEntry_ReturnsStableIdentityRevisionAndStrongEtagWithExistingFields()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
 
         Assert.Equal(3, meal.Entries.Select(entry => entry.Id).Distinct().Count());
@@ -71,7 +71,7 @@ public sealed class MealEntryManagementApiTests
     {
         CountingFakeParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         MealEntryResponse original = meal.Entries[0];
         string immutableBefore = await ReadImmutableSnapshotAsync(factory);
@@ -118,7 +118,7 @@ public sealed class MealEntryManagementApiTests
     public async Task DeleteEntry_HidesItAndRepeatedConfirmationDoesNotRestoreIt()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         MealEntryResponse removed = meal.Entries[0];
         string immutableBefore = await ReadImmutableSnapshotAsync(factory);
@@ -165,7 +165,7 @@ public sealed class MealEntryManagementApiTests
         {
             await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = first.CreateClient();
+                using HttpClient client = await first.CreateSignedInClientAsync();
                 meal = await ConfirmDemoAsync(client);
                 frozenPreview = await client.GetStringAsync($"/api/meal-sessions/{meal.Session.Id}");
                 using HttpResponseMessage edit = await PutAsync(client, meal.Entries[0].Id, "\"0\"", 100m);
@@ -176,7 +176,7 @@ public sealed class MealEntryManagementApiTests
 
             await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = second.CreateClient();
+                using HttpClient client = await second.CreateSignedInClientAsync();
                 Assert.Equal(updated, await GetEntryAsync(client, updated.Id));
                 using HttpResponseMessage deleted = await client.GetAsync($"/api/meal-entries/{meal.Entries[1].Id}");
                 Assert.Equal(HttpStatusCode.NotFound, deleted.StatusCode);
@@ -198,10 +198,10 @@ public sealed class MealEntryManagementApiTests
     public async Task UpdateWeight_AfterCatalogChanges_UsesOriginalConfirmedSnapshot()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         string immutableBefore = await ReadImmutableSnapshotAsync(factory);
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await database.Database.ExecuteSqlRawAsync("""
@@ -229,8 +229,8 @@ public sealed class MealEntryManagementApiTests
     {
         await using TestApiFactory factory = new(seedDemoData: false,
             parser: new ExactProductParser(originalPortionQuality));
-        using HttpClient client = factory.CreateClient();
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        using HttpClient client = await factory.CreateSignedInClientAsync();
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             LocalProductCatalog catalog = scope.ServiceProvider.GetRequiredService<LocalProductCatalog>();
             await catalog.AddAsync(new Product("Точный продукт", new NutritionValues(100m, 10m, 4m, 6m),
@@ -259,7 +259,7 @@ public sealed class MealEntryManagementApiTests
     public async Task Mutation_WithInvalidIfMatch_RejectsWithoutChangingData(string? header, int status)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         string before = await ReadAdjustmentsSnapshotAsync(factory);
 
@@ -280,7 +280,7 @@ public sealed class MealEntryManagementApiTests
     public async Task Update_WithInvalidBody_RejectsWithoutChangingData(string json)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         string before = await ReadAdjustmentsSnapshotAsync(factory);
 
@@ -296,7 +296,7 @@ public sealed class MealEntryManagementApiTests
     public async Task StaleRevision_RejectsUpdateAndDeleteWithoutLosingCurrentWeight()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         int id = meal.Entries[0].Id;
         using HttpResponseMessage successful = await PutAsync(client, id, "\"0\"", 100m);
@@ -316,15 +316,12 @@ public sealed class MealEntryManagementApiTests
     public async Task ForeignAndUnknownEntries_AreNotReadableEditableOrDeletable()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient localClient = factory.CreateClient();
+        using HttpClient localClient = await factory.CreateSignedInClientAsync();
         Guid foreignOwner = Guid.NewGuid();
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
-            await database.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                VALUES ({foreignOwner}, {DateTimeOffset.UtcNow}, FALSE)
-                """);
+            await TestUsers.AddAsync(database, foreignOwner);
             await AddDemoProductsAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
             await AddDemoProductsAsync(new LocalProductCatalog(database, foreignOwner));
         }
@@ -346,7 +343,7 @@ public sealed class MealEntryManagementApiTests
                 services.AddScoped(provider => new SavedDishStore(
                     provider.GetRequiredService<NutriFlowDbContext>(), foreignOwner));
             }));
-        using HttpClient foreignClient = foreignFactory.CreateClient();
+        using HttpClient foreignClient = await foreignFactory.CreateSignedInClientAsync();
         ConfirmedMeal foreign = await ConfirmDemoAsync(foreignClient);
         string before = await ReadAdjustmentsSnapshotAsync(factory);
 
@@ -374,7 +371,7 @@ public sealed class MealEntryManagementApiTests
     public async Task ConcurrentUpdates_WithSameRevision_DoNotOverwriteEachOther()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         int id = meal.Entries[0].Id;
         HttpResponseMessage[] responses = await Task.WhenAll(
@@ -404,7 +401,7 @@ public sealed class MealEntryManagementApiTests
     public async Task ConcurrentUpdateAndDelete_WithSameRevision_HaveOneConsistentOutcome()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         int id = meal.Entries[0].Id;
         Task<HttpResponseMessage> putTask = PutAsync(client, id, "\"0\"", 100m);
@@ -433,7 +430,7 @@ public sealed class MealEntryManagementApiTests
     public async Task ConcurrentDeletes_AreIdempotentWithoutChangingOriginalRows()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         ConfirmedMeal meal = await ConfirmDemoAsync(client);
         string before = await ReadImmutableSnapshotAsync(factory);
         HttpResponseMessage[] responses = await Task.WhenAll(
@@ -562,7 +559,7 @@ public sealed class MealEntryManagementApiTests
 
     private static async Task<string> ReadRowsAsync(TestApiFactory factory, string sql)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = database.Database.GetDbConnection();
         await database.Database.OpenConnectionAsync();

@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using NutriFlow.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
@@ -97,6 +99,7 @@ internal static partial class PostgresTestServer
         await using (NutriFlowDbContext context = new(options))
         {
             await context.Database.MigrateAsync();
+            await TestUsers.AddAsync(context, TestUsers.OwnerId, TestUsers.OwnerEmail);
         }
 
         return new Server(container, adminConnectionString);
@@ -139,6 +142,45 @@ internal static partial class PostgresTestServer
 
     // the container lives until the process ends; Testcontainers removes it afterwards
     private sealed record Server(PostgreSqlContainer Container, string AdminConnectionString);
+}
+
+// every test database starts with this confirmed account: stores in the tests act for it,
+// and the API tests sign in as it unless a test needs someone else
+internal static class TestUsers
+{
+    public const string OwnerEmail = "owner@nutriflow.test";
+    public const string Password = "correct horse battery staple";
+    // a cheap hash keeps hundreds of sign-ins fast; the API tests set the same count, so nothing is rehashed
+    public const int HashIterations = 1000;
+
+    public static readonly Guid OwnerId = new("0b8f5a9e-7c41-4d2b-9e36-5f1a2c3d4e5f");
+
+    private static readonly PasswordHasher<AppUser> Hasher = new(
+        Options.Create(new PasswordHasherOptions { IterationCount = HashIterations }));
+
+    public static async Task<Guid> AddAsync(NutriFlowDbContext context, Guid id, string? email = null)
+    {
+        email ??= $"user-{id:N}@nutriflow.test";
+        AppUser user = new()
+        {
+            Id = id,
+            UserName = email,
+            NormalizedUserName = email.ToUpperInvariant(),
+            Email = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            EmailConfirmed = true,
+            LockoutEnabled = true,
+            SecurityStamp = Guid.NewGuid().ToString("N"),
+            ConcurrencyStamp = Guid.NewGuid().ToString(),
+            CreatedAtUtc = DatabaseClock.UtcNow
+        };
+        user.PasswordHash = Hasher.HashPassword(user, Password);
+
+        context.Users.Add(user);
+        await context.SaveChangesAsync();
+        context.Entry(user).State = EntityState.Detached;
+        return id;
+    }
 }
 
 internal sealed class PostgresTestDatabase : IDisposable, IAsyncDisposable

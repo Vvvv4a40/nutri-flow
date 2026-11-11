@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ApiException, NetworkError } from "./errors";
-import { apiRequest, buildUrl, readRetryAfter } from "./http";
+import { version } from "../../package.json";
+import { apiRequest, buildUrl, clientHeader, onUnauthorized, readRetryAfter } from "./http";
 
 function mockFetch(response: Response | Error | DOMException) {
   const fetchMock = vi.fn<typeof fetch>(() =>
@@ -24,6 +25,31 @@ function sentRequest(fetchMock: ReturnType<typeof mockFetch>) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  onUnauthorized(null);
+});
+
+describe("accounts", () => {
+  test("every request names the client, so the server can refuse a form posted from another site", async () => {
+    const fetchMock = mockFetch(new Response(null, { status: 204 }));
+
+    await apiRequest("post", "/api/auth/logout", {});
+
+    expect(sentRequest(fetchMock).headers.get(clientHeader)).toBe(version);
+    expect(sentRequest(fetchMock).init.credentials).toBe("same-origin");
+  });
+
+  test("a lost sign-in is reported once, a wrong password is not", async () => {
+    const handler = vi.fn();
+    onUnauthorized(handler);
+
+    mockFetch(problem(401, { status: 401, code: "invalid_credentials" }));
+    await expect(apiRequest("post", "/api/auth/login", { body: { email: "a@b.c", password: "x" } })).rejects.toBeInstanceOf(ApiException);
+    expect(handler).not.toHaveBeenCalled();
+
+    mockFetch(problem(401, { status: 401, code: "unauthorized" }));
+    await expect(apiRequest("get", "/api/auth/me", {})).rejects.toMatchObject({ status: 401, code: "unauthorized" });
+    expect(handler).toHaveBeenCalledOnce();
+  });
 });
 
 describe("apiRequest", () => {

@@ -17,7 +17,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_UsesSelectedProductNutritionAndEntersDiaryOnlyAfterConfirmation()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Каша", 160.125m);
 
         MealSessionResponse session = await CreateManualMealAsync(factory, client, productId, 150m);
@@ -48,7 +48,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_SelectsEachNamesakeByIdWithoutAmbiguity()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int firstId = await AddProductAsync(factory, client, "Яблоко", 50.125m);
         int secondId = await AddProductAsync(factory, client, "Яблоко", 60.875m);
         Assert.NotEqual(firstId, secondId);
@@ -72,7 +72,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_IdempotencyReusesSessionAndAliasAndRejectsDifferentWeight()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Молоко");
         Guid key = Guid.NewGuid();
         int aliasesBefore = await AliasCountAsync(factory);
@@ -99,7 +99,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_SameKeyForANamesakeIsAConflictNotTheFirstSession()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int first = await AddProductAsync(factory, client, "Яблоко", 50m);
         int namesake = await AddProductAsync(factory, client, "Яблоко", 90m);
         Guid key = Guid.NewGuid();
@@ -115,7 +115,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_UnknownProductReturnsProductNotFound()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await PostManualMealAsync(client, int.MaxValue, 150m);
 
@@ -131,7 +131,7 @@ public sealed class ManualMealApiTests
     public async Task ManualMeal_InvalidInputReturnsValidationFailed(string invalidField)
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Молоко");
         Dictionary<string, object> body = new()
         {
@@ -161,7 +161,7 @@ public sealed class ManualMealApiTests
     public async Task ManualDish_ConfirmsCompositionAndCalculatesSavedDishPortion()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int firstId = await AddProductAsync(factory, client, "Морковь", 100m);
         int secondId = await AddProductAsync(factory, client, "Картофель", 200m);
         using HttpResponseMessage creation = await client.PostAsJsonAsync("/api/meal-sessions/manual-dish", new
@@ -220,7 +220,7 @@ public sealed class ManualMealApiTests
     public async Task SavedDishMeal_UnknownDishReturnsSavedDishNotFound()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/meal-sessions/saved-dish-meal",
             new { savedDishId = Guid.NewGuid(), weightInGrams = 250m, mealDate = MealDate });
@@ -234,7 +234,7 @@ public sealed class ManualMealApiTests
     public async Task ManualDish_InvalidIngredientCountReturnsValidationFailed(int count)
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Морковь");
 
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/meal-sessions/manual-dish", new
@@ -252,7 +252,7 @@ public sealed class ManualMealApiTests
     public async Task ManualDish_UnknownIngredientReturnsProductNotFound()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await PostManualDishAsync(client, int.MaxValue);
 
@@ -264,7 +264,7 @@ public sealed class ManualMealApiTests
     {
         StubParser parser = new("Яблоко");
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Яблоко", 50m);
         MealSessionResponse before = await CreateManualMealAsync(factory, client, productId);
         await AddProductAsync(factory, client, "Яблоко", 80m);
@@ -285,7 +285,7 @@ public sealed class ManualMealApiTests
     {
         StubParser parser = new("Яблоко");
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Яблоко", 50m);
         MealSessionResponse before = await CreateManualMealAsync(factory, client, productId);
         const string message = "Съел 150 г.";
@@ -307,7 +307,7 @@ public sealed class ManualMealApiTests
     {
         StubParser parser = new("Рагу");
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         int productId = await AddProductAsync(factory, client, "Морковь");
         using HttpResponseMessage creation = await PostManualDishAsync(client, productId);
         await ApiTestAssertions.AssertStatusAsync(factory, creation, HttpStatusCode.Created);
@@ -403,7 +403,7 @@ public sealed class ManualMealApiTests
 
     private static async Task<int> AliasCountAsync(TestApiFactory factory)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         return await database.Database.SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"ProductAliases\"").SingleAsync();
     }

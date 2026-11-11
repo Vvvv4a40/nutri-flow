@@ -40,12 +40,12 @@ public sealed class PostgresSchemaTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await new DailyDiaryStore(context).SetGoalAsync(date, new DailyGoal(values));
+            await new DailyDiaryStore(context, TestUsers.OwnerId).SetGoalAsync(date, new DailyGoal(values));
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
         NutritionValues read = Assert.IsType<DailyGoal>(
-            await new DailyDiaryStore(readContext).FindGoalAsync(date)).TargetNutrition;
+            await new DailyDiaryStore(readContext, TestUsers.OwnerId).FindGoalAsync(date)).TargetNutrition;
         Assert.Equal(Text(values.Calories), Text(read.Calories));
         Assert.Equal(Text(values.ProteinGrams), Text(read.ProteinGrams));
         Assert.Equal(Text(values.FatGrams), Text(read.FatGrams));
@@ -61,10 +61,10 @@ public sealed class PostgresSchemaTests
         DateOnly date = new(2026, 11, 11);
         await using TestDatabase database = new();
         await using NutriFlowDbContext context = database.CreateContext();
-        StoredMealSession session = await new MealSessionStore(context).CreateAsync(
+        StoredMealSession session = await new MealSessionStore(context, TestUsers.OwnerId).CreateAsync(
             ["Рагу на двоих"], MealSessionStoreTests.CreateReadyDraft(), """{"canConfirm":true}""", previewToken,
             MealSessionStatus.ReadyForConfirmation, date);
-        DailyDiaryStore diary = new(context);
+        DailyDiaryStore diary = new(context, TestUsers.OwnerId);
 
         Assert.Equal(MealSessionConfirmationResult.Confirmed, await diary.ConfirmSessionAsync(
             session.Id, previewToken,

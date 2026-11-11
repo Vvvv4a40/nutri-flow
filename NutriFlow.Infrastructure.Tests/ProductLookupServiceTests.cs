@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -15,7 +16,7 @@ public sealed class ProductLookupServiceTests
         Product localProduct = CreateProduct("Local product", "12345678");
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(localProduct);
         StubExternalProductProvider provider = new StubExternalProductProvider(null);
         ProductLookupService service = new ProductLookupService(catalog, provider);
@@ -37,7 +38,7 @@ public sealed class ProductLookupServiceTests
             externalProduct);
 
         await using NutriFlowDbContext firstContext = database.CreateContext();
-        LocalProductCatalog firstCatalog = new LocalProductCatalog(firstContext);
+        LocalProductCatalog firstCatalog = new LocalProductCatalog(firstContext, TestUsers.OwnerId);
         ProductLookupService firstService = new ProductLookupService(
             firstCatalog,
             provider);
@@ -49,7 +50,7 @@ public sealed class ProductLookupServiceTests
         Assert.Equal(1, provider.CallCount);
 
         await using NutriFlowDbContext secondContext = database.CreateContext();
-        LocalProductCatalog secondCatalog = new LocalProductCatalog(secondContext);
+        LocalProductCatalog secondCatalog = new LocalProductCatalog(secondContext, TestUsers.OwnerId);
         ProductLookupService secondService = new ProductLookupService(
             secondCatalog,
             provider);
@@ -68,7 +69,7 @@ public sealed class ProductLookupServiceTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         StubExternalProductProvider provider = new StubExternalProductProvider(null);
         ProductLookupService service = new ProductLookupService(catalog, provider);
 

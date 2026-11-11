@@ -1,5 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import type { Account } from "./api/account";
+import * as accountApi from "./api/account";
 import { refreshSavedDishes } from "./api/catalog";
 import { refreshDiary } from "./api/diary";
 import type { ConfirmResult } from "./api/meals";
@@ -9,7 +11,7 @@ import { ActionButton, GhostButton } from "./components/Buttons";
 import { Card, Notice } from "./components/Containers";
 import { FormPage } from "./components/FormPage";
 import { BodyText, Overline } from "./components/Text";
-import { CaptureState } from "./lib/captureState";
+import { CaptureState, accountStore, serverMeals } from "./lib/captureState";
 import * as captureText from "./lib/captureText";
 import { today } from "./lib/dates";
 import { VoiceCapture } from "./lib/voiceCapture";
@@ -35,17 +37,46 @@ const titles: Record<ShellTab, string> = {
   settings: "Настройки",
 };
 
-export function App({ host }: { host: AppHost }) {
+const tabKey = "nutriflow.tab";
+
+// after an expired sign-in the same person comes back to the section they were in
+function savedTab(): ShellTab {
+  try {
+    const tab = sessionStorage.getItem(tabKey);
+    return tab !== null && tab in titles ? (tab as ShellTab) : "diary";
+  } catch {
+    return "diary";
+  }
+}
+
+export function App({
+  host,
+  account,
+  pendingMealSessionId,
+  onSignOut,
+  onDeleted,
+}: {
+  host: AppHost;
+  account: Account;
+  pendingMealSessionId: string | null;
+  onSignOut: () => Promise<void>;
+  onDeleted: () => void;
+}) {
   const runner = useRunner();
   const client = useQueryClient();
-  const [tab, setTab] = useState<ShellTab>("diary");
+  const [tab, setTab] = useState<ShellTab>(savedTab);
   // the day the diary shows; a new description goes into it
   const [date, setDate] = useState(today);
   // the input opens for a calculation made in the catalog or the dishes: its sum or status is read first
   const [focusReview, setFocusReview] = useState(false);
   const [showcase, setShowcase] = useState(() => Showcase !== null && new URLSearchParams(location.search).has("showcase"));
   // the food input outlives its screen: leaving the section keeps the typed text and the calculation
-  const [capture] = useState(() => new CaptureState());
+  const [store] = useState(() => accountStore(account.id, pendingMealSessionId, accountApi.setPendingMealSession));
+  const [capture] = useState(() => new CaptureState(serverMeals, store));
+  // the app of this account is gone with its sign-in; its queued writes must not reach the next account
+  useEffect(() => () => {
+    store.close();
+  }, [store]);
   // a recording being recognised reaches the text even after the user left the input
   const [voice] = useState(() => new VoiceCapture(capture));
   useEmitter(capture);
@@ -68,6 +99,11 @@ export function App({ host }: { host: AppHost }) {
 
   const select = (next: ShellTab) => {
     setTab(next);
+    try {
+      sessionStorage.setItem(tabKey, next);
+    } catch {
+      // only the return to this section after a new sign-in is lost
+    }
     setFocusReview(false);
     // every section starts at its top, as on the phone
     scrollTo(0, 0);
@@ -114,6 +150,7 @@ export function App({ host }: { host: AppHost }) {
   return (
     <AppShell
       title={tab === "input" ? captureText.title(capture.session, capture.purpose) : titles[tab]}
+      userName={account.email}
       selected={tab}
       onSelect={select}
       titleRef={title}
@@ -170,7 +207,14 @@ export function App({ host }: { host: AppHost }) {
           }}
         />
       ) : (
-        <SettingsScreen themes={host.themes} install={host.install} version={version}>
+        <SettingsScreen
+          themes={host.themes}
+          install={host.install}
+          version={version}
+          account={account}
+          onSignOut={onSignOut}
+          onDeleted={onDeleted}
+        >
           {Showcase !== null && (
             <Card testId="developer-tools">
               <Overline caption>Для разработки</Overline>

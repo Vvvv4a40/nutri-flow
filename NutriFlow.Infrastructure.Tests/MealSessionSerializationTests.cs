@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -79,7 +80,7 @@ public sealed class MealSessionSerializationTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await CreateSessionAsync(store);
 
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -104,7 +105,7 @@ public sealed class MealSessionSerializationTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await CreateSessionAsync(store);
 
         await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -145,13 +146,13 @@ public sealed class MealSessionSerializationTests
 
         await using (NutriFlowDbContext writeContext = database.CreateContext())
         {
-            StoredMealSession created = await CreateSessionAsync(new MealSessionStore(writeContext), draft);
+            StoredMealSession created = await CreateSessionAsync(new MealSessionStore(writeContext, TestUsers.OwnerId), draft);
             sessionId = created.Id;
             originalJson = await ReadDraftJsonAsync(writeContext, sessionId);
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        MealSessionStore readStore = new MealSessionStore(readContext);
+        MealSessionStore readStore = new MealSessionStore(readContext, TestUsers.OwnerId);
         StoredMealSession restored = Assert.IsType<StoredMealSession>(await readStore.FindAsync(sessionId));
         DishDraft stew = restored.Draft.Dishes[0];
 
@@ -204,7 +205,7 @@ public sealed class MealSessionSerializationTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await CreateSessionAsync(store);
         string legacyJson = ModifyDraft(dish =>
         {
@@ -241,7 +242,7 @@ public sealed class MealSessionSerializationTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        MealSessionStore store = new MealSessionStore(context);
+        MealSessionStore store = new MealSessionStore(context, TestUsers.OwnerId);
         StoredMealSession session = await CreateSessionAsync(store);
         string lowerCaseJson = ValidDraftJson.ToLowerInvariant();
 

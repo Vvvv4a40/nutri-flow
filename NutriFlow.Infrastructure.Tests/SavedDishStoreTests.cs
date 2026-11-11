@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -23,7 +24,7 @@ public sealed class SavedDishStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            SavedDishStore store = new(context);
+            SavedDishStore store = new(context, TestUsers.OwnerId);
             Assert.Equal(MealSessionConfirmationResult.Confirmed, await store.ConfirmSessionAsync(
                 session.Id, PreviewToken, "  Моё рагу  ", 801.125m, nutrition, DataQuality.Estimated));
             saved = Assert.IsType<StoredSavedDish>(await store.FindBySessionIdAsync(session.Id));
@@ -37,18 +38,18 @@ public sealed class SavedDishStoreTests
             Assert.Equal("Saved NutriFlow dish", saved.Product.Source.Name);
             Assert.Equal($"saved-dish:{saved.Id:N}", saved.Product.Source.Reference);
             Assert.Null(saved.Product.Barcode);
-            Assert.Empty(await new DailyDiaryStore(context).GetSessionEntriesAsync(session.Id));
+            Assert.Empty(await new DailyDiaryStore(context, TestUsers.OwnerId).GetSessionEntriesAsync(session.Id));
             Assert.Equal(0, await CountAsync(context, "Products"));
         }
 
         await using NutriFlowDbContext restarted = database.CreateContext();
         StoredSavedDish restored = Assert.IsType<StoredSavedDish>(
-            await new SavedDishStore(restarted).FindAsync(saved.Id));
+            await new SavedDishStore(restarted, TestUsers.OwnerId).FindAsync(saved.Id));
         Assert.Equal(saved.Id, restored.Id);
         Assert.Equal(saved.CreatedAtUtc, restored.CreatedAtUtc);
         AssertNutrition(nutrition, restored.Product.NutritionPer100Grams);
         StoredMealSession confirmed = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(restarted).FindAsync(session.Id));
+            await new MealSessionStore(restarted, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(MealSessionStatus.Confirmed, confirmed.Status);
         Assert.Equal(MealSessionPurpose.CreateDish, confirmed.Purpose);
         Assert.Equal(saved.CreatedAtUtc, confirmed.ConfirmedAtUtc);
@@ -66,7 +67,7 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
 
         Assert.Equal(MealSessionConfirmationResult.Confirmed, await ConfirmAsync(store, session.Id));
         StoredSavedDish first = Assert.IsType<StoredSavedDish>(await store.FindBySessionIdAsync(session.Id));
@@ -97,9 +98,9 @@ public sealed class SavedDishStoreTests
         StoredMealSession session = await CreateSessionAsync(database, status: status, purpose: purpose);
         await using NutriFlowDbContext context = database.CreateContext();
 
-        Assert.Equal(expected, await ConfirmAsync(new SavedDishStore(context), session.Id, token: token));
+        Assert.Equal(expected, await ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), session.Id, token: token));
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(session.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(status, unchanged.Status);
         Assert.Equal(session.UpdatedAtUtc, unchanged.UpdatedAtUtc);
         Assert.Null(unchanged.ConfirmedAtUtc);
@@ -114,11 +115,11 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database, purpose: MealSessionPurpose.Diary);
         await using NutriFlowDbContext context = database.CreateContext();
-        await new DailyDiaryStore(context).ConfirmSessionAsync(
+        await new DailyDiaryStore(context, TestUsers.OwnerId).ConfirmSessionAsync(
             session.Id, PreviewToken, [MealSessionStoreTests.CreateEntry("Обед", 100m, 100m)]);
 
         Assert.Equal(MealSessionConfirmationResult.NotReady,
-            await ConfirmAsync(new SavedDishStore(context), session.Id));
+            await ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), session.Id));
         Assert.Equal(0, await CountAsync(context, "SavedDishes"));
         Assert.Equal(1, await CountAsync(context, "MealEntries"));
     }
@@ -137,7 +138,7 @@ public sealed class SavedDishStoreTests
         StoredMealSession first = await CreateSessionAsync(database);
         StoredMealSession second = await CreateSessionAsync(database, ownerId: secondOwner);
         await using NutriFlowDbContext readContext = database.CreateContext();
-        SavedDishStore firstStore = new(readContext);
+        SavedDishStore firstStore = new(readContext, TestUsers.OwnerId);
         SavedDishStore secondStore = new(readContext, secondOwner);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => ConfirmAsync(firstStore, second.Id));
         await Assert.ThrowsAsync<KeyNotFoundException>(() => ConfirmAsync(secondStore, first.Id));
@@ -165,7 +166,7 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
         await ConfirmAsync(store, session.Id, "  Café  ");
 
         Assert.Equal("Café", Assert.IsType<StoredSavedDish>(await store.FindByNameAsync("  CAFE\u0301  ")).Product.Name);
@@ -182,7 +183,7 @@ public sealed class SavedDishStoreTests
         StoredMealSession first = await CreateSessionAsync(database);
         StoredMealSession second = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
         await ConfirmAsync(store, first.Id, "Рагу");
         await ConfirmAsync(store, second.Id, "Каша");
 
@@ -198,14 +199,14 @@ public sealed class SavedDishStoreTests
         StoredMealSession first = await CreateSessionAsync(database);
         StoredMealSession second = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
         await ConfirmAsync(store, first.Id);
 
         MealSessionConflictException exception = await Assert.ThrowsAsync<MealSessionConflictException>(() =>
             ConfirmAsync(store, second.Id, "  рАГУ  "));
         Assert.Contains("another name", exception.Message);
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(second.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(second.Id));
         Assert.Equal(MealSessionStatus.ReadyForConfirmation, unchanged.Status);
         Assert.Null(unchanged.ConfirmedAtUtc);
         Assert.Equal(second.UpdatedAtUtc, unchanged.UpdatedAtUtc);
@@ -230,9 +231,9 @@ public sealed class SavedDishStoreTests
             FOR EACH ROW EXECUTE FUNCTION "RejectSavedDish"();
             """);
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => ConfirmAsync(new SavedDishStore(context), session.Id));
+        await Assert.ThrowsAsync<DbUpdateException>(() => ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), session.Id));
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(session.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(MealSessionStatus.ReadyForConfirmation, unchanged.Status);
         Assert.Null(unchanged.ConfirmedAtUtc);
         Assert.Equal(session.UpdatedAtUtc, unchanged.UpdatedAtUtc);
@@ -276,7 +277,7 @@ public sealed class SavedDishStoreTests
         Assert.Single(results, result => !result);
         await using NutriFlowDbContext context = database.CreateContext();
         Assert.Equal(1, await CountAsync(context, "SavedDishes"));
-        MealSessionStore sessions = new(context);
+        MealSessionStore sessions = new(context, TestUsers.OwnerId);
         StoredMealSession firstRestored = Assert.IsType<StoredMealSession>(await sessions.FindAsync(firstSession.Id));
         StoredMealSession secondRestored = Assert.IsType<StoredMealSession>(await sessions.FindAsync(secondSession.Id));
         Assert.Contains(MealSessionStatus.Confirmed, new[] { firstRestored.Status, secondRestored.Status });
@@ -290,7 +291,7 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        await ConfirmAsync(new SavedDishStore(context), session.Id);
+        await ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), session.Id);
         Guid duplicateId = Guid.NewGuid();
 
         PostgresException duplicate = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -309,7 +310,7 @@ public sealed class SavedDishStoreTests
         Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicate.SqlState);
         Assert.Equal(PostgresErrorCodes.RestrictViolation, deletion.SqlState);
         Assert.Equal(1, await CountAsync(context, "SavedDishes"));
-        Assert.NotNull(await new MealSessionStore(context).FindAsync(session.Id));
+        Assert.NotNull(await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
     }
 
     [Theory]
@@ -322,11 +323,11 @@ public sealed class SavedDishStoreTests
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => new SavedDishStore(context).ConfirmSessionAsync(
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => new SavedDishStore(context, TestUsers.OwnerId).ConfirmSessionAsync(
             session.Id, PreviewToken, "Рагу", weight, CreateNutrition(), DataQuality.Exact));
         Assert.Equal(0, await CountAsync(context, "SavedDishes"));
         Assert.Equal(MealSessionStatus.ReadyForConfirmation,
-            Assert.IsType<StoredMealSession>(await new MealSessionStore(context).FindAsync(session.Id)).Status);
+            Assert.IsType<StoredMealSession>(await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id)).Status);
     }
 
     [Theory]
@@ -340,7 +341,7 @@ public sealed class SavedDishStoreTests
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
 
-        await Assert.ThrowsAnyAsync<ArgumentException>(() => new SavedDishStore(context).ConfirmSessionAsync(
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => new SavedDishStore(context, TestUsers.OwnerId).ConfirmSessionAsync(
             session.Id, PreviewToken, name!, 800m, CreateNutrition(), DataQuality.Exact));
         Assert.Equal(0, await CountAsync(context, "SavedDishes"));
     }
@@ -352,7 +353,7 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => store.ConfirmSessionAsync(
             session.Id, PreviewToken, "Рагу", 800m, CreateNutrition(), (DataQuality)999));
@@ -363,7 +364,7 @@ public sealed class SavedDishStoreTests
         await Assert.ThrowsAsync<ArgumentException>(() => store.ConfirmSessionAsync(
             session.Id, PreviewToken, new string('a', 201), 800m, CreateNutrition(), DataQuality.Exact));
         Assert.Equal(0, await CountAsync(context, "SavedDishes"));
-        Assert.Null(Assert.IsType<StoredMealSession>(await new MealSessionStore(context).FindAsync(session.Id)).ConfirmedAtUtc);
+        Assert.Null(Assert.IsType<StoredMealSession>(await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id)).ConfirmedAtUtc);
     }
 
     [Fact]
@@ -373,7 +374,7 @@ public sealed class SavedDishStoreTests
         await database.MigrateAsync();
         StoredMealSession session = await CreateSessionAsync(database);
         await using NutriFlowDbContext context = database.CreateContext();
-        SavedDishStore store = new(context);
+        SavedDishStore store = new(context, TestUsers.OwnerId);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => ConfirmAsync(store, Guid.NewGuid()));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
@@ -381,13 +382,12 @@ public sealed class SavedDishStoreTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.ConfirmSessionAsync(
             session.Id, PreviewToken, "Рагу", 800m, CreateNutrition(), DataQuality.Exact, cancellation.Token));
         Assert.Equal(0, await CountAsync(context, "SavedDishes"));
-        Assert.Null(Assert.IsType<StoredMealSession>(await new MealSessionStore(context).FindAsync(session.Id)).ConfirmedAtUtc);
+        Assert.Null(Assert.IsType<StoredMealSession>(await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id)).ConfirmedAtUtc);
     }
 
     [Fact]
     public async Task Constructor_RejectsNullContextAndEmptyOwner()
     {
-        Assert.Throws<ArgumentNullException>(() => new SavedDishStore(null!));
         Assert.Throws<ArgumentNullException>(() => new SavedDishStore(null!, Guid.NewGuid()));
         await using TestDatabase database = new();
         await using NutriFlowDbContext context = database.CreateContext();
@@ -412,7 +412,7 @@ public sealed class SavedDishStoreTests
         {
             await signal;
             await using NutriFlowDbContext context = database.CreateContext();
-            return await ConfirmAsync(new SavedDishStore(context), sessionId);
+            return await ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), sessionId);
         });
     }
 
@@ -424,7 +424,7 @@ public sealed class SavedDishStoreTests
             await using NutriFlowDbContext context = database.CreateContext();
             try
             {
-                await ConfirmAsync(new SavedDishStore(context), sessionId);
+                await ConfirmAsync(new SavedDishStore(context, TestUsers.OwnerId), sessionId);
                 return true;
             }
             catch (MealSessionConflictException)
@@ -443,7 +443,7 @@ public sealed class SavedDishStoreTests
         await using NutriFlowDbContext context = database.CreateContext();
         MealSessionStore sessions = ownerId.HasValue
             ? new MealSessionStore(context, ownerId.Value)
-            : new MealSessionStore(context);
+            : new MealSessionStore(context, TestUsers.OwnerId);
 
         return await sessions.CreateAsync(
             ["Готовлю своё рагу, готовая масса 800 г"],
@@ -458,10 +458,7 @@ public sealed class SavedDishStoreTests
     private static async Task<Guid> AddOwnerAsync(NutriFlowDbContext context)
     {
         Guid owner = Guid.NewGuid();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, owner);
         return owner;
     }
 

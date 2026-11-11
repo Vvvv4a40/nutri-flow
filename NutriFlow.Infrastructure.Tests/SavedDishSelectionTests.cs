@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -19,10 +20,7 @@ public sealed class SavedDishSelectionTests
         {
             foreach (Guid owner in new[] { firstOwner, secondOwner })
             {
-                await context.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                    VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-                    """);
+                await TestUsers.AddAsync(context, owner);
             }
 
             MealDraft draft = new([new DishDraft("Моё блюдо", [new IngredientDraft("Молоко", 100m)],

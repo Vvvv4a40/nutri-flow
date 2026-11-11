@@ -39,10 +39,10 @@ export const serverMeals: MealApi = {
   confirm: meals.confirmSession,
 };
 
-const draftKey = "nutriflow.input-draft";
-const sessionKey = "nutriflow.meal-session";
-
-export function browserStore(storage: () => Storage = () => localStorage): CaptureStore {
+// keys of one account on a shared browser start with its id, so another account never sees the typed text
+export function browserStore(storage: () => Storage = () => localStorage, prefix = "nutriflow."): CaptureStore {
+  const draftKey = `${prefix}input-draft`;
+  const sessionKey = `${prefix}meal-session`;
   return {
     readSessionId: () => {
       try {
@@ -70,6 +70,35 @@ export function browserStore(storage: () => Storage = () => localStorage): Captu
     writeDraft: draft => {
       if (draft === null) storage().removeItem(draftKey);
       else storage().setItem(draftKey, JSON.stringify(draft));
+    },
+  };
+}
+
+// the typed text stays on this device; the open calculation belongs to the account, so another device of the same
+// account continues it. writes go out in order: a slow answer to an older one cannot bring back a finished calculation.
+// close() ends the queue with the sign-in: a write still waiting would otherwise go out with the next person's cookie
+export function accountStore(
+  userId: string,
+  pendingSessionId: string | null,
+  savePending: (id: string | null) => Promise<void>,
+  storage: () => Storage = () => localStorage,
+): CaptureStore & { close: () => void } {
+  const device = browserStore(storage, `nutriflow.${userId}.`);
+  let current = pendingSessionId;
+  let open = true;
+  let saving: Promise<void> = Promise.resolve();
+  return {
+    readDraft: device.readDraft,
+    writeDraft: device.writeDraft,
+    readSessionId: () => current,
+    writeSessionId: id => {
+      if (!open || id === current) return;
+      current = id;
+      // without it only resuming on another device or after a restart is lost, as with the device storage before
+      saving = saving.then(() => (open ? savePending(id) : undefined)).catch(() => undefined);
+    },
+    close: () => {
+      open = false;
     },
   };
 }

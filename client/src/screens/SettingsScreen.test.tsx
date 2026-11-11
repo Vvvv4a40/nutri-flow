@@ -35,15 +35,76 @@ function installEvent(outcome: "accepted" | "dismissed") {
   });
 }
 
-function renderSettings(install = new InstallPrompt(), theme = themes().state) {
+const account = { id: "0b8f5a9e-7c41-4d2b-9e36-5f1a2c3d4e5f", email: "owner@example.test", isAdmin: false };
+
+function renderSettings(
+  install = new InstallPrompt(),
+  theme = themes().state,
+  onSignOut: () => Promise<void> = () => Promise.resolve(),
+  onDeleted: () => void = () => {},
+) {
   render(
     <UiRoot>
-      <SettingsScreen themes={theme} install={install} version="1.2.3">
+      <SettingsScreen themes={theme} install={install} version="1.2.3" account={account} onSignOut={onSignOut} onDeleted={onDeleted}>
         <p data-testid="extra">extra</p>
       </SettingsScreen>
     </UiRoot>,
   );
 }
+
+function problem(status: number, code: string): Response {
+  return new Response(JSON.stringify({ status, code }), { status, headers: { "Content-Type": "application/problem+json" } });
+}
+
+describe("SettingsScreen account", () => {
+  test("shows the address and signs out this device", async () => {
+    const onSignOut = vi.fn(() => Promise.resolve());
+    renderSettings(undefined, undefined, onSignOut);
+
+    expect(screen.getByTestId("settings-email").textContent).toBe("owner@example.test");
+    fireEvent.click(screen.getByTestId("settings-sign-out"));
+
+    await waitFor(() => {
+      expect(onSignOut).toHaveBeenCalledOnce();
+    });
+  });
+
+  test("deleting asks for the password and keeps the account after a wrong one", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(problem(400, "password_incorrect"))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onDeleted = vi.fn();
+    renderSettings(undefined, undefined, undefined, onDeleted);
+
+    fireEvent.click(screen.getByTestId("settings-delete-account"));
+    expect((await screen.findByTestId("delete-account-question")).textContent).toMatch(/^Удалить аккаунт и дневник\? Это нельзя отменить\./);
+    fireEvent.click(screen.getByTestId("delete-account-submit"));
+    await waitFor(() => {
+      expect(screen.getByText("Введите пароль.")).not.toBeNull();
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("delete-account-password"), { target: { value: "wrong password" } });
+    fireEvent.click(screen.getByTestId("delete-account-submit"));
+    await waitFor(() => {
+      expect(screen.getByText("Неверный пароль.")).not.toBeNull();
+    });
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("delete-account-password"), { target: { value: "the right password" } });
+    fireEvent.click(screen.getByTestId("delete-account-submit"));
+    await waitFor(() => {
+      expect(onDeleted).toHaveBeenCalledOnce();
+    });
+    const [url, init] = fetchMock.mock.calls[1] ?? [];
+    expect(url).toBe("/api/account");
+    expect(init?.method).toBe("DELETE");
+    expect(JSON.parse(init?.body as string)).toEqual({ password: "the right password" });
+    vi.unstubAllGlobals();
+  });
+});
 
 describe("SettingsScreen", () => {
   test("shows the eight themes with the current one marked and the version at the end", () => {

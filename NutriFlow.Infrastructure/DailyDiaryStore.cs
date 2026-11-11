@@ -9,18 +9,6 @@ public sealed class DailyDiaryStore
     private readonly NutriFlowDbContext _dbContext;
     private readonly Guid _ownerId;
 
-    public DailyDiaryStore(NutriFlowDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-
-        _dbContext = dbContext;
-        _ownerId = dbContext.Users
-            .AsNoTracking()
-            .Where(user => user.IsLegacyLocal)
-            .Select(user => user.Id)
-            .Single();
-    }
-
     public DailyDiaryStore(NutriFlowDbContext dbContext, Guid ownerId)
     {
         ArgumentNullException.ThrowIfNull(dbContext);

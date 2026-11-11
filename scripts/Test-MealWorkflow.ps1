@@ -16,7 +16,13 @@ $mealDate = '2026-10-06'
 $fractionalMealDate = '2026-10-07'
 $server = $null
 $databaseContainer = "nutriflow-workflow-$([guid]::NewGuid().ToString('N'))"
+$mailContainer = "nutriflow-workflow-mail-$([guid]::NewGuid().ToString('N'))"
 $connectionString = $null
+$mail = $null
+$adminEmail = 'workflow@nutriflow.test'
+$password = 'workflow passphrase'
+# the sign-in cookie is Secure and the private API listens on http, so the script carries it by hand
+$script:authCookie = $null
 
 if (-not (Test-Path -LiteralPath $apiAssembly -PathType Leaf)) {
     throw "Build the solution first: dotnet build NutriFlow.sln --configuration $Configuration"
@@ -93,6 +99,52 @@ function Stop-Database {
     docker rm --force $databaseContainer 2>&1 | Out-Null
 }
 
+# Mailpit catches the confirmation email, so the script signs up the way a person does
+function Start-Mail {
+    $compose = Get-Content -LiteralPath (Join-Path $repositoryRoot 'compose.dev.yml') -Raw
+    if ($compose -notmatch '(?m)^\s*image:\s*(axllent/mailpit:\S+)\s*$') { throw 'compose.dev.yml has no mailpit image.' }
+    docker run --detach --rm --name $mailContainer --env MP_SMTP_DISABLE_RDNS=true `
+        --publish '127.0.0.1::1025' --publish '127.0.0.1::8025' $Matches[1] | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Mailpit did not start; is Docker running?' }
+    $smtp = docker port $mailContainer 1025/tcp | Select-Object -First 1
+    $web = docker port $mailContainer 8025/tcp | Select-Object -First 1
+    if ($smtp -notmatch ':([0-9]+)$') { throw "Unexpected Mailpit SMTP address: $smtp" }
+    $smtpPort = $Matches[1]
+    if ($web -notmatch ':([0-9]+)$') { throw "Unexpected Mailpit address: $web" }
+    $api = "http://127.0.0.1:$($Matches[1])/api/v1"
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try { Invoke-RestMethod -Uri "$api/messages" | Out-Null; break }
+        catch { if ($timer.Elapsed.TotalSeconds -gt 30) { throw 'Mailpit did not become ready.' } }
+        [System.Threading.Tasks.Task]::Delay(250).GetAwaiter().GetResult()
+    }
+    return [pscustomobject]@{ SmtpPort = $smtpPort; Api = $api }
+}
+
+function Stop-Mail {
+    docker rm --force $mailContainer 2>&1 | Out-Null
+}
+
+function Read-ConfirmationLink {
+    param([string]$To)
+
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt 30) {
+        try {
+            $list = Invoke-RestMethod -Uri "$($mail.Api)/messages"
+            $message = @($list.messages | Where-Object { ($_.To | ForEach-Object Address) -contains $To }) | Select-Object -First 1
+            if ($null -ne $message) {
+                $body = Invoke-RestMethod -Uri "$($mail.Api)/message/$($message.ID)"
+                if ($body.Text -notmatch 'confirm-email\?user=([0-9a-f-]{36})&token=([A-Za-z0-9_-]+)') { throw 'The email has no confirmation link.' }
+                return @{ userId = $Matches[1]; token = $Matches[2] }
+            }
+        }
+        catch [System.Net.Http.HttpRequestException] { }
+        [System.Threading.Tasks.Task]::Delay(250).GetAwaiter().GetResult()
+    }
+    throw "No confirmation email reached $To."
+}
+
 function Start-Api {
     $startInfo = [System.Diagnostics.ProcessStartInfo]::new($dotnetPath)
     $startInfo.WorkingDirectory = $trialRoot
@@ -120,6 +172,13 @@ function Start-Api {
         '--Database:ApplyMigrationsOnStartup', 'true',
         '--ConnectionStrings:NutriFlow', $connectionString,
         '--Storage:LabelPhotosPath', (Join-Path $trialRoot 'label-photos'),
+        '--DataProtection:KeysPath', (Join-Path $trialRoot 'dp-keys'),
+        '--App:PublicUrl', 'https://nutriflow.test/',
+        '--Admin:Emails:0', $adminEmail,
+        '--Email:From', 'NutriFlow <no-reply@nutriflow.test>',
+        '--Email:Smtp:Host', '127.0.0.1',
+        '--Email:Smtp:Port', $mail.SmtpPort,
+        '--Email:Smtp:Security', 'None',
         '--OpenFoodFacts:BaseUrl', 'http://127.0.0.1:1/',
         '--Logging:LogLevel:Default', 'Warning',
         '--Logging:EventLog:LogLevel:Default', 'None',
@@ -190,14 +249,24 @@ function Invoke-Api {
             $request.Content = [System.Net.Http.StringContent]::new($json, [System.Text.Encoding]::UTF8, 'application/json')
         }
         if ($IdempotencyKey) { $request.Headers.Add('Idempotency-Key', $IdempotencyKey) }
+        $request.Headers.Add('X-NutriFlow-Client', 'workflow')
+        if ($null -ne $script:authCookie) { $request.Headers.Add('Cookie', $script:authCookie) }
         $response = $server.Client.SendAsync($request).GetAwaiter().GetResult()
         $text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
         if ([int]$response.StatusCode -ne $Status) {
             throw "$Method $Path returned HTTP $([int]$response.StatusCode), expected ${Status}: $text"
         }
-        Assert-Equal 'application/json' $response.Content.Headers.ContentType.MediaType "$Path content type"
+        $setCookie = $null
+        if ($response.Headers.TryGetValues('Set-Cookie', [ref]$setCookie)) {
+            foreach ($value in $setCookie) {
+                if ($value -match '^(NutriFlow\.Auth=[^;]+)') { $script:authCookie = $Matches[1] }
+            }
+        }
         Assert-Equal $true $response.Headers.CacheControl.Private "$Path private cache"
         Assert-Equal $true $response.Headers.CacheControl.NoStore "$Path no-store"
+        if ($text.Length -eq 0) { return $null }
+        $mediaType = $response.Content.Headers.ContentType.MediaType
+        Assert-Equal $true ($mediaType -in @('application/json', 'application/problem+json')) "$Path content type $mediaType"
         $document = [System.Text.Json.JsonDocument]::Parse($text)
         try { return $document.RootElement.Clone() }
         finally { $document.Dispose() }
@@ -220,7 +289,17 @@ function Confirm-Session {
 try {
     Write-Host "Private synthetic storage: $trialRoot"
     $connectionString = Start-Database
+    $mail = Start-Mail
     $server = Start-Api
+    Invoke-Api GET 'api/capabilities' -Status 401 | Out-Null
+    # the administrator address needs no invite code; the account works only after the emailed link
+    Invoke-Api POST 'api/auth/register' @{ email = $adminEmail; password = $password; acceptedPrivacyPolicy = $true } 202 | Out-Null
+    Invoke-Api POST 'api/auth/login' @{ email = $adminEmail; password = $password } 403 | Out-Null
+    Invoke-Api POST 'api/auth/confirm-email' (Read-ConfirmationLink $adminEmail) 204 | Out-Null
+    $account = Invoke-Api POST 'api/auth/login' @{ email = $adminEmail; password = $password }
+    Assert-Equal $true $account.GetProperty('isAdmin').GetBoolean() 'administrator'
+    if ($null -eq $script:authCookie) { throw 'The login did not set the sign-in cookie.' }
+    Write-Host 'PASS: Registration by email confirmation and sign-in by cookie.'
     $capabilities = Invoke-Api GET 'api/capabilities'
     Assert-Equal 'Fake' $capabilities.GetProperty('aiProvider').GetString() 'provider'
     foreach ($field in @('supportsFreeText', 'supportsLabelPhotos', 'supportsSpeechTranscription')) {
@@ -321,6 +400,9 @@ try {
     Stop-Api $server
     $server = $null
     $server = Start-Api
+    # the keys that sign the cookie are on disk, so a restart does not sign anyone out
+    $account = Invoke-Api GET 'api/auth/me'
+    Assert-Equal $adminEmail $account.GetProperty('email').GetString() 'account after restart'
     $repeatedDish = Confirm-Session $dishSession 'AlreadyConfirmed'
     Assert-Equal $savedId $repeatedDish.GetProperty('savedDish').GetProperty('id').GetString() 'saved id after restart'
     $repeatedMeal = Confirm-Session $meal 'AlreadyConfirmed'
@@ -344,5 +426,6 @@ try {
 finally {
     Stop-Api $server
     Stop-Database
+    Stop-Mail
     Write-Host "Synthetic storage retained for inspection: $trialRoot"
 }

@@ -2,6 +2,7 @@ using System.Buffers;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Infrastructure.LabelPhotos;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -19,7 +20,7 @@ public sealed class LabelPhotoStoreTests
 
         try
         {
-            LabelPhotoStore store = new(context, directoryPath);
+            LabelPhotoStore store = new(context, directoryPath, TestUsers.OwnerId);
             string existingFilePath = Path.Combine(directoryPath, "existing.jpg");
             byte[] existingContent = { 0xFF, 0xD8, 0xFF, 0x00 };
             await File.WriteAllBytesAsync(existingFilePath, existingContent);
@@ -54,7 +55,7 @@ public sealed class LabelPhotoStoreTests
 
         try
         {
-            LabelPhotoStore store = new(context, directoryPath);
+            LabelPhotoStore store = new(context, directoryPath, TestUsers.OwnerId);
             ValidatedLabelPhoto photo = new(
                 new byte[] { 0xFF, 0xD8, 0xFF, 0x00 },
                 "image/jpeg",
@@ -90,7 +91,7 @@ public sealed class LabelPhotoStoreTests
 
         try
         {
-            LabelPhotoStore store = new LabelPhotoStore(context, directoryPath);
+            LabelPhotoStore store = new LabelPhotoStore(context, directoryPath, TestUsers.OwnerId);
             byte[] content = { 0xFF, 0xD8, 0xFF, 0x00 };
             ValidatedLabelPhoto photo = new ValidatedLabelPhoto(
                 content,

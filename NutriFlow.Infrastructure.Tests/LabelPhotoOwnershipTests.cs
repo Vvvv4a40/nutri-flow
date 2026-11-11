@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using NutriFlow.Infrastructure.LabelPhotos;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -25,7 +26,7 @@ public sealed class LabelPhotoOwnershipTests
         await using (NutriFlowDbContext context = database.CreateContext())
         {
             ownerId = await GetLocalOwnerAsync(context);
-            LabelPhotoStore store = new(context, directory.Path);
+            LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
             reference = await store.SaveAsync(new ValidatedLabelPhoto(PhotoContent, mediaType, extension));
             string fileName = reference["label-photo:".Length..];
             Assert.True(Guid.TryParseExact(System.IO.Path.GetFileNameWithoutExtension(fileName), "N", out _));
@@ -53,7 +54,7 @@ public sealed class LabelPhotoOwnershipTests
         await using NutriFlowDbContext firstContext = database.CreateContext();
         await using NutriFlowDbContext secondContext = database.CreateContext();
         Guid secondOwner = await AddOwnerAsync(secondContext);
-        LabelPhotoStore firstStore = new(firstContext, directory.Path);
+        LabelPhotoStore firstStore = new(firstContext, directory.Path, TestUsers.OwnerId);
         LabelPhotoStore secondStore = new(secondContext, directory.Path, secondOwner);
         string firstReference = await firstStore.SaveAsync(CreatePhoto());
         string secondReference = await secondStore.SaveAsync(CreatePhoto());
@@ -74,7 +75,7 @@ public sealed class LabelPhotoOwnershipTests
         await database.MigrateAsync();
         using PhotoDirectory directory = new();
         await using NutriFlowDbContext context = database.CreateContext();
-        LabelPhotoStore store = new(context, directory.Path);
+        LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
         string unregisteredName = $"{Guid.NewGuid():N}.jpg";
         await File.WriteAllBytesAsync(System.IO.Path.Combine(directory.Path, unregisteredName), PhotoContent);
 
@@ -108,7 +109,7 @@ public sealed class LabelPhotoOwnershipTests
         await database.MigrateAsync();
         using PhotoDirectory directory = new();
         await using NutriFlowDbContext context = database.CreateContext();
-        LabelPhotoStore store = new(context, directory.Path);
+        LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
 
         Assert.Null(await store.FindAsync(reference!));
         Assert.False(await store.ContainsAsync(reference!));
@@ -129,7 +130,7 @@ public sealed class LabelPhotoOwnershipTests
         await File.WriteAllBytesAsync(filePath, PhotoContent);
         await using NutriFlowDbContext context = database.CreateContext();
         await InsertMetadataAsync(context, fileName, await GetLocalOwnerAsync(context));
-        LabelPhotoStore store = new(context, directory.Path);
+        LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
 
         Assert.Null(await store.FindAsync($"label-photo:{fileName}"));
         Assert.False(await store.ContainsAsync($"label-photo:{fileName}"));
@@ -165,7 +166,7 @@ public sealed class LabelPhotoOwnershipTests
         await database.MigrateAsync();
         using PhotoDirectory directory = new();
         await using NutriFlowDbContext context = database.CreateContext();
-        LabelPhotoStore store = new(context, directory.Path);
+        LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
         ValidatedLabelPhoto photo = new(PhotoContent, mediaType!, extension);
 
         await Assert.ThrowsAsync<ArgumentException>(() => store.SaveAsync(photo));
@@ -186,7 +187,7 @@ public sealed class LabelPhotoOwnershipTests
         string existingPath;
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            LabelPhotoStore store = new(context, directory.Path);
+            LabelPhotoStore store = new(context, directory.Path, TestUsers.OwnerId);
             existingReference = await store.SaveAsync(CreatePhoto());
             existingPath = Assert.IsType<StoredLabelPhoto>(await store.FindAsync(existingReference)).FilePath;
         }
@@ -194,7 +195,7 @@ public sealed class LabelPhotoOwnershipTests
         using CancellationTokenSource cancellation = new();
         PhotoSaveFailureInterceptor interceptor = new(directory.Path, cancelSave ? cancellation : null);
         await using NutriFlowDbContext failedContext = CreateInterceptedContext(database, interceptor);
-        LabelPhotoStore failedStore = new(failedContext, directory.Path);
+        LabelPhotoStore failedStore = new(failedContext, directory.Path, TestUsers.OwnerId);
 
         if (cancelSave)
         {
@@ -253,17 +254,13 @@ public sealed class LabelPhotoOwnershipTests
 
     private static async Task<Guid> GetLocalOwnerAsync(NutriFlowDbContext context)
     {
-        return await context.Database.SqlQueryRaw<Guid>(
-            "SELECT \"Id\" AS \"Value\" FROM \"Users\" WHERE \"IsLegacyLocal\"").SingleAsync();
+        return await context.Users.Where(user => user.Id == TestUsers.OwnerId).Select(user => user.Id).SingleAsync();
     }
 
     private static async Task<Guid> AddOwnerAsync(NutriFlowDbContext context)
     {
         Guid ownerId = Guid.NewGuid();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({ownerId}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, ownerId);
         return ownerId;
     }
 

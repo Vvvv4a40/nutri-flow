@@ -3,6 +3,7 @@ using Npgsql;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -496,10 +497,7 @@ public sealed class CatalogOwnershipTests
     {
         Guid owner = Guid.NewGuid();
         await using NutriFlowDbContext context = database.CreateContext();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, owner);
         return owner;
     }
 

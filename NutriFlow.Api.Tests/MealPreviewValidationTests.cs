@@ -53,7 +53,7 @@ public sealed class MealPreviewValidationTests
         string operation)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, DemoMessages);
         if (operation != "stale")
         {
@@ -100,7 +100,7 @@ public sealed class MealPreviewValidationTests
         string operation)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, DemoMessages);
         await ConfirmSessionAsync(client, session);
         if (legacy)
@@ -160,7 +160,7 @@ public sealed class MealPreviewValidationTests
                 [PortionDraft.FromFraction(0.25m)])],
             []);
         await using TestApiFactory factory = new(parser: new StaticParser(draft), environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Съел четверть блюда."]);
         await ConfirmSessionAsync(client, session);
         DatabaseSnapshot before = await ReadSnapshotAsync(factory);
@@ -190,7 +190,7 @@ public sealed class MealPreviewValidationTests
                 [])],
             ["Какова масса продукта?"]);
         await using TestApiFactory factory = new(parser: new StaticParser(draft), environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Начал готовить."]);
         Assert.Equal("NeedsClarification", session.Status);
         if (legacy)
@@ -238,7 +238,7 @@ public sealed class MealPreviewValidationTests
             seedDemoData: false,
             parser: new StaticParser(draft),
             environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(client, ["Съел долю блюда."]);
         Assert.Equal("NeedsProducts", session.Status);
         DatabaseSnapshot before = await ReadSnapshotAsync(factory);
@@ -377,7 +377,7 @@ public sealed class MealPreviewValidationTests
 
     private static async Task<JsonObject> ReadPreviewAsync(TestApiFactory factory, Guid sessionId)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = dbContext.Database.GetDbConnection();
         await connection.OpenAsync();
@@ -393,7 +393,7 @@ public sealed class MealPreviewValidationTests
 
     private static async Task SavePreviewAsync(TestApiFactory factory, Guid sessionId, JsonObject preview)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         string json = preview.ToJsonString();
         int changed = await dbContext.Database.ExecuteSqlInterpolatedAsync(
@@ -403,7 +403,7 @@ public sealed class MealPreviewValidationTests
 
     private static async Task<DatabaseSnapshot> ReadSnapshotAsync(TestApiFactory factory)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = dbContext.Database.GetDbConnection();
         await connection.OpenAsync();

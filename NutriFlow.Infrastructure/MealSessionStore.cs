@@ -18,18 +18,6 @@ public sealed class MealSessionStore
     private readonly NutriFlowDbContext _dbContext;
     private readonly Guid _ownerId;
 
-    public MealSessionStore(NutriFlowDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-
-        _dbContext = dbContext;
-        _ownerId = dbContext.Users
-            .AsNoTracking()
-            .Where(user => user.IsLegacyLocal)
-            .Select(user => user.Id)
-            .Single();
-    }
-
     public MealSessionStore(NutriFlowDbContext dbContext, Guid ownerId)
     {
         ArgumentNullException.ThrowIfNull(dbContext);

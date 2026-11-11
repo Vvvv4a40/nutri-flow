@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Api.Endpoints;
 using NutriFlow.Api.Services;
+using NutriFlow.Api.Services.Accounts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
 using NutriFlow.Infrastructure.Ai;
@@ -33,18 +34,23 @@ internal static class ServiceRegistration
                     ApiProblems.DefaultCode(context.ProblemDetails.Status ?? context.HttpContext.Response.StatusCode)));
         builder.Services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>(
-                "sqlite",
+                "database",
                 tags: new[] { "ready" },
                 timeout: TimeSpan.FromSeconds(5));
-        ConfigureRateLimiting(builder.Services);
+        ConfigureRateLimiting(builder);
         ConfigureStorage(builder);
+        builder.AddNutriFlowAccounts();
         ConfigureExternalProducts(builder);
         return aiProvider;
     }
 
-    private static void ConfigureRateLimiting(IServiceCollection services)
+    private static void ConfigureRateLimiting(WebApplicationBuilder builder)
     {
-        services.AddRateLimiter(options =>
+        int authPermitLimit = builder.Configuration.GetValue("Auth:RateLimit:PermitLimit", 10);
+        TimeSpan authWindow = TimeSpan.FromSeconds(
+            builder.Configuration.GetValue("Auth:RateLimit:WindowSeconds", 60));
+
+        builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, cancellationToken) =>
@@ -61,7 +67,7 @@ internal static class ServiceRegistration
                 await Results.Problem(
                         statusCode: StatusCodes.Status429TooManyRequests,
                         title: "Too many requests",
-                        detail: "Wait before calling an external-service endpoint again.")
+                        detail: "Wait before sending this request again.")
                     .ExecuteAsync(context.HttpContext);
             };
             options.AddPolicy(
@@ -72,6 +78,18 @@ internal static class ServiceRegistration
                     {
                         PermitLimit = 12,
                         Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                        AutoReplenishment = true
+                    }));
+            // password guessing and code guessing from one address; the per-account lockout covers the rest
+            options.AddPolicy(
+                AccountsSetup.AuthRateLimitPolicy,
+                context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = authPermitLimit,
+                        Window = authWindow,
                         QueueLimit = 0,
                         AutoReplenishment = true
                     }));
@@ -89,11 +107,20 @@ internal static class ServiceRegistration
 
         builder.Services.AddDbContext<NutriFlowDbContext>(
             options => options.UseNpgsql(connectionString));
-        builder.Services.AddScoped<LocalProductCatalog>();
+        // every store is built for the signed-in user and filters by them; there is no constructor without an owner
+        builder.Services.AddScoped(serviceProvider => new LocalProductCatalog(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
         builder.Services.AddScoped<ProductLookupService>();
-        builder.Services.AddScoped<MealSessionStore>();
-        builder.Services.AddScoped<DailyDiaryStore>();
-        builder.Services.AddScoped<SavedDishStore>();
+        builder.Services.AddScoped(serviceProvider => new MealSessionStore(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
+        builder.Services.AddScoped(serviceProvider => new DailyDiaryStore(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
+        builder.Services.AddScoped(serviceProvider => new SavedDishStore(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
         builder.Services.AddScoped<MealPreviewBuilder>();
         builder.Services.AddScoped<MealSessionService>();
         builder.Services.AddScoped<DailyDiaryService>();
@@ -116,7 +143,8 @@ internal static class ServiceRegistration
             builder.Environment.ContentRootPath);
         builder.Services.AddScoped(serviceProvider => new LabelPhotoStore(
             serviceProvider.GetRequiredService<NutriFlowDbContext>(),
-            labelPhotoPath));
+            labelPhotoPath,
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
     }
 
     private static void ConfigureExternalProducts(WebApplicationBuilder builder)

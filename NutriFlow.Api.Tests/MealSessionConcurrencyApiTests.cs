@@ -12,7 +12,7 @@ public sealed class MealSessionConcurrencyApiTests
     {
         await using TestApiFactory factory = new TestApiFactory(
             parser: new UnchangedDraftParser());
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse initial = await CreateSessionAsync(client);
 
         using HttpResponseMessage response = await client.PostAsJsonAsync(
@@ -46,7 +46,7 @@ public sealed class MealSessionConcurrencyApiTests
         UnchangedDraftParser parser = new UnchangedDraftParser(
             synchronizeAddedMessages: true);
         await using TestApiFactory factory = new TestApiFactory(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse initial = await CreateSessionAsync(client);
         string[] additions =
         [

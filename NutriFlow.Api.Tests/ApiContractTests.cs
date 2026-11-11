@@ -24,7 +24,7 @@ public sealed class ApiContractTests
     public async Task SessionResponse_UsesCamelCaseNumbersAndExplicitNulls()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/meal-sessions", new CreateMealSessionRequest(DemoMessages, MealDate));
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
@@ -48,7 +48,7 @@ public sealed class ApiContractTests
     public async Task UnsupportedCreate_ReturnsUnprocessableEntityWithoutDiaryEntries()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/meal-sessions", new CreateMealSessionRequest(["Неизвестный Fake-сценарий."], MealDate));
 
@@ -60,7 +60,7 @@ public sealed class ApiContractTests
     public async Task UnsupportedClarification_PreservesPreviousSession()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse original = await CreateSessionAsync(client);
         using HttpResponseMessage response = await client.PostAsJsonAsync(
             $"/api/meal-sessions/{original.Id}/messages", new AddMealSessionMessageRequest("Неизвестное Fake-уточнение."));
@@ -83,7 +83,7 @@ public sealed class ApiContractTests
     {
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await PostJsonAsync(client, "/api/meal-sessions", body);
 
         using JsonDocument problem = await AssertProblemAsync(response, HttpStatusCode.BadRequest);
@@ -105,7 +105,7 @@ public sealed class ApiContractTests
         };
         CountingParser parser = new();
         await using TestApiFactory factory = new(parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/meal-sessions", new CreateMealSessionRequest(messages, MealDate));
 
@@ -122,7 +122,7 @@ public sealed class ApiContractTests
     public async Task InvalidJsonContract_ReturnsMachineReadableBadRequest(string path, string body)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpRequestMessage request = new(
             path.StartsWith("/api/daily-goals", StringComparison.Ordinal) ? HttpMethod.Put : HttpMethod.Post,
             path);
@@ -139,7 +139,7 @@ public sealed class ApiContractTests
     public async Task InvalidDateRoute_ReturnsMachineReadableBadRequest(string date)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.GetAsync($"/api/daily-progress/{date}");
 
         using JsonDocument problem = await AssertProblemAsync(response, HttpStatusCode.BadRequest);
@@ -153,7 +153,7 @@ public sealed class ApiContractTests
     public async Task ProductionBindingErrors_ReturnProblemDetails(string method, string path, string? body, int status)
     {
         await using TestApiFactory factory = new(environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpRequestMessage request = new(new HttpMethod(method), path);
         if (body is not null)
         {
@@ -172,7 +172,7 @@ public sealed class ApiContractTests
     public async Task UnknownSession_ReturnsNotFound(string operation)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string path = $"/api/meal-sessions/{Guid.NewGuid()}";
         using HttpResponseMessage response = operation switch
         {
@@ -192,7 +192,7 @@ public sealed class ApiContractTests
     public async Task InvalidClarification_DoesNotChangeSession(string body)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse original = await CreateSessionAsync(client);
         using HttpResponseMessage response = await PostJsonAsync(client, $"/api/meal-sessions/{original.Id}/messages", body);
 
@@ -210,7 +210,7 @@ public sealed class ApiContractTests
     public async Task MissingConfirmationToken_DoesNotWriteDiary(string body)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse original = await CreateSessionAsync(client);
         using HttpResponseMessage response = await PostJsonAsync(client, $"/api/meal-sessions/{original.Id}/confirm", body);
 
@@ -224,7 +224,7 @@ public sealed class ApiContractTests
     public async Task ConfirmedSession_RejectsFurtherMessagesAndKeepsDiaryUnchanged()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse original = await CreateSessionAsync(client);
         using HttpResponseMessage confirmation = await client.PostAsJsonAsync(
             $"/api/meal-sessions/{original.Id}/confirm", new ConfirmMealSessionRequest(original.PreviewToken));
@@ -245,7 +245,7 @@ public sealed class ApiContractTests
     public async Task DailyGoal_RepeatedPutIsIdempotentAndDatesStaySeparate()
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         DailyProgressResponse empty = await ReadProgressAsync(client);
         Assert.Null(empty.Goal);
         Assert.Null(empty.Remaining);
@@ -276,7 +276,7 @@ public sealed class ApiContractTests
     public async Task InvalidDailyGoal_PreservesPreviouslySavedGoal(string body)
     {
         await using TestApiFactory factory = new();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage saved = await client.PutAsJsonAsync(
             $"/api/daily-goals/{MealDate:yyyy-MM-dd}", new SetDailyGoalRequest(2000m, 100m, 70m, 250m));
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
@@ -299,7 +299,7 @@ public sealed class ApiContractTests
         {
             await using (TestApiFactory first = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = first.CreateClient();
+                using HttpClient client = await first.CreateSignedInClientAsync();
                 using HttpResponseMessage goal = await client.PutAsJsonAsync(
                     $"/api/daily-goals/{MealDate:yyyy-MM-dd}", new SetDailyGoalRequest(2000m, 100m, 70m, 250m));
                 Assert.Equal(HttpStatusCode.OK, goal.StatusCode);
@@ -311,7 +311,7 @@ public sealed class ApiContractTests
 
             await using (TestApiFactory second = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = second.CreateClient();
+                using HttpClient client = await second.CreateSignedInClientAsync();
                 MealSessionResponse restored = await ReadSessionAsync(client, sessionId);
                 Assert.Equal(previewToken, restored.PreviewToken);
                 Assert.Equal(DemoMessages, restored.Messages);
@@ -323,7 +323,7 @@ public sealed class ApiContractTests
 
             await using (TestApiFactory third = new(connectionString: restartDatabase.ConnectionString))
             {
-                using HttpClient client = third.CreateClient();
+                using HttpClient client = await third.CreateSignedInClientAsync();
                 using HttpResponseMessage repeated = await client.PostAsJsonAsync(
                     $"/api/meal-sessions/{sessionId}/confirm", new ConfirmMealSessionRequest(previewToken));
                 ConfirmMealSessionResponse confirmation = await repeated.Content.ReadFromJsonAsync<ConfirmMealSessionResponse>() ??

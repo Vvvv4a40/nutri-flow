@@ -4,10 +4,12 @@ import { Emitter } from "../ui/emitter";
 
 const themeKey = "nutriflow.theme";
 
-// the chosen theme (ThemeManager of the blazor client). until the accounts exist it lives in this browser;
-// the account settings take it over with the sign-in
+// the chosen theme (ThemeManager of the blazor client). the account keeps it for all its devices; this browser keeps
+// a copy, so the next start paints it before the server answers
 export class ThemeState extends Emitter {
   current: palette.ThemePalette;
+  // set while someone is signed in: a choice of the user goes to the account
+  private onSelect: ((id: string) => void) | null = null;
 
   constructor(
     private readonly storage: () => Storage = () => localStorage,
@@ -23,8 +25,22 @@ export class ThemeState extends Emitter {
   }
 
   select(id: string): void {
+    if (!this.show(id)) return;
+    this.onSelect?.(this.current.id);
+  }
+
+  sendChoicesTo(handler: ((id: string) => void) | null): void {
+    this.onSelect = handler;
+  }
+
+  // the theme the account already has: shown and remembered here, not sent back
+  adopt(id: string): void {
+    this.show(id);
+  }
+
+  private show(id: string): boolean {
     const theme = palette.find(id);
-    if (theme === this.current) return;
+    if (theme === this.current) return false;
     this.current = theme;
     this.apply(theme);
     try {
@@ -34,6 +50,7 @@ export class ThemeState extends Emitter {
     }
 
     this.emit();
+    return true;
   }
 
   private read(): string | null {

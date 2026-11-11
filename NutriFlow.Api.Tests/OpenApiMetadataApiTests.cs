@@ -57,10 +57,10 @@ public sealed class OpenApiMetadataApiTests
     public async Task UnsatisfiablePhotoRange_DescribesAnEmptyResponseWithoutAnImageBody()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         byte[] image = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
         string reference;
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             LabelPhotoStore store = scope.ServiceProvider.GetRequiredService<LabelPhotoStore>();
             reference = await store.SaveAsync(LabelPhotoValidator.Validate(image, "image/png"));
@@ -93,9 +93,9 @@ public sealed class OpenApiMetadataApiTests
     [InlineData("/api/products/aliases")]
     public async Task JsonOnlyRequest_DescribesItsActualUnsupportedMediaTypeProblem(string path)
     {
-        await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false, environment: "Production",
-            connectionString: PostgresTestServer.MissingDatabaseConnectionString());
-        using HttpClient client = factory.CreateClient();
+        // binding happens after the sign-in check, which needs the account in a database
+        await using TestApiFactory factory = new(seedDemoData: false, environment: "Production");
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using StringContent body = new("{}", Encoding.UTF8, "text/plain");
         using HttpResponseMessage response = await client.PostAsync(path, body);
         await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.UnsupportedMediaType);
@@ -110,7 +110,7 @@ public sealed class OpenApiMetadataApiTests
         JsonElement schema = GetOperation(document, path, "post").GetProperty("responses")
             .GetProperty("415").GetProperty("content").GetProperty("application/problem+json").GetProperty("schema");
         AssertReference(schema, "ProblemDetails");
-        AssertDatabaseWasNotCreated(factory);
+        AssertDatabaseWasNotCreated(documentFactory);
     }
 
     [Theory]
@@ -202,7 +202,7 @@ public sealed class OpenApiMetadataApiTests
     public async Task NumericRequests_ReturnJsonNumbers()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string values = JsonSerializer.Serialize(new
         {
             name = "Decimal contract product",
@@ -238,7 +238,7 @@ public sealed class OpenApiMetadataApiTests
     public async Task NumericStringRequests_AreRejectedAsBadRequests(string path, string method)
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string values = JsonSerializer.Serialize(new
         {
             name = "Decimal contract product",

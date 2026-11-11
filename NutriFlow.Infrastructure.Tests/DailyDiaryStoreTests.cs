@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -21,7 +22,7 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore store = new DailyDiaryStore(context);
+            DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
             await store.SetGoalAsync(
                 firstDate,
                 CreateGoal(2200m, 150m, 70m, 230m));
@@ -34,7 +35,7 @@ public sealed class DailyDiaryStoreTests
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        DailyDiaryStore readStore = new DailyDiaryStore(readContext);
+        DailyDiaryStore readStore = new DailyDiaryStore(readContext, TestUsers.OwnerId);
         DailyGoal first = Assert.IsType<DailyGoal>(
             await readStore.FindGoalAsync(firstDate));
         DailyGoal second = Assert.IsType<DailyGoal>(
@@ -67,11 +68,8 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await context.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                VALUES ({otherOwnerId}, {DateTimeOffset.UtcNow}, {false})
-                """);
-            DailyDiaryStore store = new DailyDiaryStore(context);
+            await TestUsers.AddAsync(context, otherOwnerId);
+            DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
             await store.SetGoalAsync(second, CreateGoal(1800m, 110m, 55m, 190m));
             await store.SetGoalAsync(first, CreateGoal(2200m, 150m, 70m, 230m));
             // zero calories is how the android app clears a goal; later days keep that choice
@@ -82,7 +80,7 @@ public sealed class DailyDiaryStoreTests
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        DailyDiaryStore readStore = new DailyDiaryStore(readContext);
+        DailyDiaryStore readStore = new DailyDiaryStore(readContext, TestUsers.OwnerId);
 
         Assert.Null(await readStore.FindGoalInEffectAsync(first.AddDays(-1)));
         Assert.Equal(2200m, (await readStore.FindGoalInEffectAsync(first))!.TargetNutrition.Calories);
@@ -108,12 +106,9 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            await context.Database.ExecuteSqlInterpolatedAsync($"""
-                INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-                VALUES ({otherOwnerId}, {DateTimeOffset.UtcNow}, {false})
-                """);
+            await TestUsers.AddAsync(context, otherOwnerId);
 
-            DailyDiaryStore legacyDiary = new DailyDiaryStore(context);
+            DailyDiaryStore legacyDiary = new DailyDiaryStore(context, TestUsers.OwnerId);
             DailyDiaryStore otherDiary = new DailyDiaryStore(context, otherOwnerId);
             await legacyDiary.SetGoalAsync(
                 mealDate,
@@ -143,7 +138,7 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore legacyDiary = new DailyDiaryStore(context);
+            DailyDiaryStore legacyDiary = new DailyDiaryStore(context, TestUsers.OwnerId);
             DailyDiaryStore otherDiary = new DailyDiaryStore(context, otherOwnerId);
 
             await Assert.ThrowsAsync<KeyNotFoundException>(() =>
@@ -172,7 +167,7 @@ public sealed class DailyDiaryStoreTests
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        DailyDiaryStore legacyReadDiary = new DailyDiaryStore(readContext);
+        DailyDiaryStore legacyReadDiary = new DailyDiaryStore(readContext, TestUsers.OwnerId);
         DailyDiaryStore otherReadDiary = new DailyDiaryStore(readContext, otherOwnerId);
         DailyGoal legacyGoal = Assert.IsType<DailyGoal>(
             await legacyReadDiary.FindGoalAsync(mealDate));
@@ -220,7 +215,7 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore store = new DailyDiaryStore(context);
+            DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
             MealSessionConfirmationResult result = await store.ConfirmSessionAsync(
                 session.Id,
                 PreviewToken,
@@ -231,7 +226,7 @@ public sealed class DailyDiaryStoreTests
 
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            DailyDiaryStore store = new DailyDiaryStore(context);
+            DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
             MealSessionConfirmationResult repeated = await store.ConfirmSessionAsync(
                 session.Id,
                 PreviewToken,
@@ -241,13 +236,13 @@ public sealed class DailyDiaryStoreTests
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        DailyDiaryStore readStore = new DailyDiaryStore(readContext);
+        DailyDiaryStore readStore = new DailyDiaryStore(readContext, TestUsers.OwnerId);
         IReadOnlyList<MealEntry> dailyEntries =
             await readStore.GetEntriesAsync(mealDate);
         IReadOnlyList<MealEntry> sessionEntries =
             await readStore.GetSessionEntriesAsync(session.Id);
         StoredMealSession confirmed = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(readContext).FindAsync(session.Id));
+            await new MealSessionStore(readContext, TestUsers.OwnerId).FindAsync(session.Id));
 
         Assert.Equal(MealSessionStatus.Confirmed, confirmed.Status);
         Assert.NotNull(confirmed.ConfirmedAtUtc);
@@ -273,7 +268,7 @@ public sealed class DailyDiaryStoreTests
             mealDate);
 
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new DailyDiaryStore(context);
+        DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
         MealSessionConfirmationResult result = await store.ConfirmSessionAsync(
             session.Id,
             PreviewToken,
@@ -282,7 +277,7 @@ public sealed class DailyDiaryStoreTests
         Assert.Equal(MealSessionConfirmationResult.NotReady, result);
         Assert.Empty(await store.GetSessionEntriesAsync(session.Id));
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(session.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(MealSessionStatus.NeedsProducts, unchanged.Status);
         Assert.Null(unchanged.ConfirmedAtUtc);
     }
@@ -298,7 +293,7 @@ public sealed class DailyDiaryStoreTests
             new DateOnly(2026, 9, 6));
 
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new DailyDiaryStore(context);
+        DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
         MealSessionConfirmationResult result = await store.ConfirmSessionAsync(
             session.Id,
             DifferentToken,
@@ -307,7 +302,7 @@ public sealed class DailyDiaryStoreTests
         Assert.Equal(MealSessionConfirmationResult.StalePreview, result);
         Assert.Empty(await store.GetSessionEntriesAsync(session.Id));
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(session.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(MealSessionStatus.ReadyForConfirmation, unchanged.Status);
         Assert.Null(unchanged.ConfirmedAtUtc);
     }
@@ -323,13 +318,13 @@ public sealed class DailyDiaryStoreTests
             new DateOnly(2026, 9, 6));
 
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new DailyDiaryStore(context);
+        DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentException>(() =>
             store.ConfirmSessionAsync(session.Id, PreviewToken, []));
         Assert.Empty(await store.GetSessionEntriesAsync(session.Id));
         StoredMealSession unchanged = Assert.IsType<StoredMealSession>(
-            await new MealSessionStore(context).FindAsync(session.Id));
+            await new MealSessionStore(context, TestUsers.OwnerId).FindAsync(session.Id));
         Assert.Equal(MealSessionStatus.ReadyForConfirmation, unchanged.Status);
     }
 
@@ -340,7 +335,7 @@ public sealed class DailyDiaryStoreTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        DailyDiaryStore store = new DailyDiaryStore(context);
+        DailyDiaryStore store = new DailyDiaryStore(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() =>
             store.ConfirmSessionAsync(
@@ -358,7 +353,7 @@ public sealed class DailyDiaryStoreTests
         await using NutriFlowDbContext context = database.CreateContext();
         MealSessionStore store = ownerId is Guid id
             ? new MealSessionStore(context, id)
-            : new MealSessionStore(context);
+            : new MealSessionStore(context, TestUsers.OwnerId);
 
         return await store.CreateAsync(
             ["Готовое рагу весит 800 г, съел 200 г"],

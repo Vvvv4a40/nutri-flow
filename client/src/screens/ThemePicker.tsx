@@ -32,7 +32,7 @@ export function ThemePicker({ themes }: { themes: ThemeState }) {
           );
         })}
       </div>
-      <Caption className="nf-theme-picker__note">Тема сохраняется на этом устройстве.</Caption>
+      <Caption className="nf-theme-picker__note">Тема одна на всех устройствах, где вы вошли.</Caption>
     </Card>
   );
 }

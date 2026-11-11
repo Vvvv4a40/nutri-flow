@@ -55,4 +55,19 @@ describe("ThemeState", () => {
 
     expect(themes.current.id).toBe("indigo");
   });
+
+  test("a choice of the user goes to the account, a theme from the account does not go back", () => {
+    const { storage, values } = memoryStorage();
+    const themes = new ThemeState(() => storage, vi.fn());
+    const send = vi.fn();
+    themes.sendChoicesTo(send);
+
+    themes.adopt("indigo");
+    themes.select("taiga");
+    themes.sendChoicesTo(null);
+    themes.select("indigo");
+
+    expect(send.mock.calls).toEqual([["taiga"]]);
+    expect(values.get("nutriflow.theme")).toBe("indigo");
+  });
 });

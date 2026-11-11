@@ -29,7 +29,7 @@ public sealed class MealWorkflowApiTests
     public async Task Responses_CarryTheSecurityHeaders()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await client.GetAsync("/health/live");
 
@@ -47,7 +47,7 @@ public sealed class MealWorkflowApiTests
     public async Task HealthEndpoints_ReportLiveAndMigratedDatabase()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         HttpResponseMessage live = await client.GetAsync("/health/live");
         HttpResponseMessage ready = await client.GetAsync("/health/ready");
@@ -62,7 +62,7 @@ public sealed class MealWorkflowApiTests
     public async Task Capabilities_WithFakeProvider_ReportsDemoLimitations()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         ApplicationCapabilitiesResponse capabilities =
             await client.GetFromJsonAsync<ApplicationCapabilitiesResponse>(
@@ -74,7 +74,7 @@ public sealed class MealWorkflowApiTests
         Assert.False(capabilities.SupportsLabelPhotos);
         Assert.False(capabilities.SupportsSpeechTranscription);
 
-        using IServiceScope scope = factory.Services.CreateScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         Assert.IsType<UnavailableSpeechTranscriber>(
             scope.ServiceProvider.GetRequiredService<ISpeechTranscriber>());
     }
@@ -84,7 +84,7 @@ public sealed class MealWorkflowApiTests
     {
         await using TestApiFactory factory = new TestApiFactory(
             aiProvider: "Groq");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         ApplicationCapabilitiesResponse capabilities =
             await client.GetFromJsonAsync<ApplicationCapabilitiesResponse>(
@@ -96,7 +96,7 @@ public sealed class MealWorkflowApiTests
         Assert.True(capabilities.SupportsLabelPhotos);
         Assert.True(capabilities.SupportsSpeechTranscription);
 
-        using IServiceScope scope = factory.Services.CreateScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         Assert.IsType<AutoNutritionMealParser>(
             scope.ServiceProvider.GetRequiredService<IMealParser>());
         Assert.IsType<ReserveNutritionEstimator>(
@@ -130,7 +130,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new("Съел 250 граммов говядины.");
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         byte[] uploadedAudio = CreateWaveAudio();
         using MultipartFormDataContent form = CreateAudioForm(uploadedAudio, mediaType);
 
@@ -163,7 +163,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new();
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         byte[] audio = contentKind switch
         {
             "empty" => Array.Empty<byte>(),
@@ -193,7 +193,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new();
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using MultipartFormDataContent form = includeWrongField
             ? CreateAudioForm(CreateWaveAudio(), fieldName: "file")
             : new MultipartFormDataContent();
@@ -212,7 +212,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new();
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         byte[] audio = new byte[8 * 1024 * 1024 + 1];
         CreateWaveAudio().CopyTo(audio, 0);
         using MultipartFormDataContent form = CreateAudioForm(audio);
@@ -234,7 +234,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new(text);
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using MultipartFormDataContent form = CreateAudioForm(CreateWaveAudio());
 
         using HttpResponseMessage response = await client.PostAsync(
@@ -249,7 +249,7 @@ public sealed class MealWorkflowApiTests
     public async Task TranscribeAudio_WithFakeProvider_ReturnsServiceUnavailable()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using MultipartFormDataContent form = CreateAudioForm(CreateWaveAudio());
 
         using HttpResponseMessage response = await client.PostAsync(
@@ -277,7 +277,7 @@ public sealed class MealWorkflowApiTests
         RecordingSpeechTranscriber transcriber = new(exception: exception);
         await using TestApiFactory factory = new TestApiFactory(
             transcriber: transcriber);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using MultipartFormDataContent form = CreateAudioForm(CreateWaveAudio());
 
         using HttpResponseMessage response = await client.PostAsync(
@@ -295,7 +295,7 @@ public sealed class MealWorkflowApiTests
     public async Task OpenApi_DescribesAudioMultipartUploadAndResponses()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         using HttpResponseMessage response = await client.GetAsync("/openapi/v1.json");
         using JsonDocument document = JsonDocument.Parse(
@@ -338,7 +338,7 @@ public sealed class MealWorkflowApiTests
     public async Task Swagger_InDevelopment_IsNotBlockedByDashboardPolicy()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         HttpResponseMessage response = await client.GetAsync("/swagger/index.html");
 
@@ -350,7 +350,7 @@ public sealed class MealWorkflowApiTests
     public async Task ExternalEndpoint_WhenRequestLimitIsExceeded_ReturnsTooManyRequests()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         List<HttpStatusCode> statuses = new();
 
         for (int attempt = 0; attempt < 13; attempt++)
@@ -384,7 +384,7 @@ public sealed class MealWorkflowApiTests
     public async Task FullWorkflow_CalculatesConfirmsAndUpdatesDailyProgress()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         DateOnly date = new DateOnly(2026, 9, 6);
 
         HttpResponseMessage goalResponse = await client.PutAsJsonAsync(
@@ -485,7 +485,7 @@ public sealed class MealWorkflowApiTests
     public async Task Confirm_WhenCatalogChanges_RejectsStalePreview()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateDemoSessionAsync(
             client,
             new DateOnly(2026, 9, 6));
@@ -517,7 +517,7 @@ public sealed class MealWorkflowApiTests
     public async Task Confirm_WhenDraftNeedsClarification_ReturnsConflict()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string[] messages =
         {
             "Добавил 500 г макарон.",
@@ -549,7 +549,7 @@ public sealed class MealWorkflowApiTests
     public async Task Confirm_WhenRequestsRace_CreatesOnlyOneSetOfEntries()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         DateOnly date = new DateOnly(2026, 9, 6);
         MealSessionResponse session = await CreateDemoSessionAsync(client, date);
 
@@ -583,7 +583,7 @@ public sealed class MealWorkflowApiTests
     public async Task ClarificationAndCatalogUpdate_MakeSessionConfirmable()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         DateOnly date = new DateOnly(2026, 9, 6);
         string[] initialMessages =
         {
@@ -642,7 +642,7 @@ public sealed class MealWorkflowApiTests
     public async Task BarcodeAlias_MakesCapturedIngredientNameResolvable()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         const string barcode = "12345678";
 
         HttpResponseMessage productResponse = await client.PostAsJsonAsync(
@@ -672,7 +672,7 @@ public sealed class MealWorkflowApiTests
     public async Task CreateManualProduct_WithImpossibleNutrition_ReturnsBadRequest()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
 
         HttpResponseMessage response = await client.PostAsJsonAsync(
             "/api/products/manual",
@@ -703,7 +703,7 @@ public sealed class MealWorkflowApiTests
         await using TestApiFactory factory = new TestApiFactory(
             seedDemoData: false,
             parser: new StaticMealParser(draft));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddTestProductAsync(client);
 
         HttpResponseMessage response = await client.PostAsJsonAsync(
@@ -741,7 +741,7 @@ public sealed class MealWorkflowApiTests
         await using TestApiFactory factory = new TestApiFactory(
             seedDemoData: false,
             parser: new StaticMealParser(draft));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddTestProductAsync(client);
 
         MealSessionResponse session = await ReadAsync<MealSessionResponse>(
@@ -782,7 +782,7 @@ public sealed class MealWorkflowApiTests
         await using TestApiFactory factory = new TestApiFactory(
             seedDemoData: false,
             parser: new StaticMealParser(draft));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddTestProductAsync(client);
 
         MealSessionResponse session = await ReadAsync<MealSessionResponse>(
@@ -816,7 +816,7 @@ public sealed class MealWorkflowApiTests
         await using TestApiFactory factory = new TestApiFactory(
             seedDemoData: false,
             parser: new StaticMealParser(draft));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddTestProductAsync(client);
 
         MealSessionResponse created = await ReadAsync<MealSessionResponse>(
@@ -841,10 +841,10 @@ public sealed class MealWorkflowApiTests
     public async Task CreateProductFromLabel_PreservesPhotoProvenance()
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string photoReference;
 
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             LabelPhotoStore store =
                 scope.ServiceProvider.GetRequiredService<LabelPhotoStore>();
@@ -898,10 +898,10 @@ public sealed class MealWorkflowApiTests
         NutritionBasis basis)
     {
         await using TestApiFactory factory = new TestApiFactory();
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string photoReference;
 
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
             LabelPhotoStore store =
                 scope.ServiceProvider.GetRequiredService<LabelPhotoStore>();

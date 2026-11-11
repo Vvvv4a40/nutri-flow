@@ -1,7 +1,12 @@
-import type { ReactNode } from "react";
-import { ActionButton } from "../components/Buttons";
+import { useRef, useState, type ReactNode } from "react";
+import * as accountApi from "../api/account";
+import type { Account } from "../api/account";
+import { ActionButton, GhostButton } from "../components/Buttons";
 import { Card } from "../components/Containers";
+import { Field } from "../components/Fields";
+import { FormPage } from "../components/FormPage";
 import { BodyText, Caption, SectionHeader } from "../components/Text";
+import * as authText from "../lib/authText";
 import type { ThemeState } from "../lib/themeState";
 import { needsInstallHint, type InstallPrompt } from "../platform/installPrompt";
 import { useEmitter, useRunner } from "../ui/uiContext";
@@ -12,21 +17,28 @@ export const versionText = (version: string) => `Версия ${version} · ве
 export const installHint =
   "Чтобы установить NutriFlow, нажмите «Поделиться» в Safari и выберите «На экран «Домой»», затем откройте приложение с иконки.";
 
-// the theme and the installation of the app; the account, the limits and the key of the recognition come with the accounts
+// the account, the theme and the installation of the app; the limits and the own key of the recognition come later
 export function SettingsScreen({
   themes,
   install,
   version,
+  account,
+  onSignOut,
+  onDeleted,
   children,
 }: {
   themes: ThemeState;
   install: InstallPrompt;
   version: string;
+  account: Account;
+  onSignOut: () => Promise<void>;
+  onDeleted: () => void;
   children?: ReactNode;
 }) {
   const runner = useRunner();
   useEmitter(install);
   const hint = needsInstallHint();
+  const [deleting, setDeleting] = useState(false);
 
   const installApp = () =>
     runner.run(async () => {
@@ -35,8 +47,29 @@ export function SettingsScreen({
       }
     });
 
+  const signOut = () =>
+    runner.run(async () => {
+      await onSignOut();
+    });
+
   return (
     <>
+      <SectionHeader title="Аккаунт" />
+      <Card testId="settings-account">
+        <BodyText strong testId="settings-email">
+          {account.email}
+        </BodyText>
+        <Caption>Выход действует только на этом устройстве.</Caption>
+        <ActionButton text="Выйти" secondary testId="settings-sign-out" onClick={signOut} />
+        <GhostButton
+          text="Удалить аккаунт"
+          danger
+          testId="settings-delete-account"
+          onClick={() => {
+            setDeleting(true);
+          }}
+        />
+      </Card>
       <SectionHeader title="Тема" />
       <ThemePicker themes={themes} />
       {(install.canInstall || hint) && (
@@ -55,6 +88,74 @@ export function SettingsScreen({
       <Caption className="nf-settings__version" testId="settings-version">
         {versionText(version)}
       </Caption>
+      {deleting && (
+        <DeleteAccountForm
+          onClose={() => {
+            setDeleting(false);
+          }}
+          onDeleted={onDeleted}
+        />
+      )}
     </>
+  );
+}
+
+// the password again: a borrowed unlocked phone is not enough to erase the diary
+function DeleteAccountForm({ onClose, onDeleted }: { onClose: () => void; onDeleted: () => void }) {
+  const runner = useRunner();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+
+  const remove = async () => {
+    if (password === "") {
+      setError(authText.passwordMissing);
+      field.current?.focus();
+      return;
+    }
+
+    await runner.run(async () => {
+      try {
+        await accountApi.deleteAccount(password);
+      } catch (failure) {
+        if (authText.hasCode(failure, "password_incorrect", "account_locked")) {
+          setError(failure.code === "account_locked" ? authText.lockedOut : authText.passwordIncorrect);
+          field.current?.focus();
+          return;
+        }
+
+        throw failure;
+      }
+
+      onDeleted();
+    });
+  };
+
+  return (
+    <FormPage
+      title="Удалить аккаунт"
+      testId="delete-account-form"
+      onClose={onClose}
+      footer={
+        <ActionButton text="Удалить аккаунт" secondary className="nf-button--danger" testId="delete-account-submit" onClick={remove} />
+      }
+    >
+      <BodyText testId="delete-account-question">{authText.deleteQuestion}</BodyText>
+      <Field
+        ref={field}
+        label="Пароль"
+        password
+        hint="Чтобы удалить аккаунт, введите пароль ещё раз."
+        value={password}
+        error={error}
+        enterKeyHint="done"
+        testId="delete-account-password"
+        onChange={value => {
+          setPassword(value);
+          setError(null);
+        }}
+        onEnter={remove}
+      />
+    </FormPage>
   );
 }

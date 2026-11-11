@@ -185,7 +185,8 @@ public sealed class GroqChainApiTests
                 services.AddSingleton<IHttpMessageHandlerBuilderFilter>(new TransportFilter(Transport));
                 services.AddSingleton<GroqRetryDelay>((_, _) => Task.CompletedTask);
             }));
-            Client = Factory.CreateClient();
+            // a fixture constructor cannot await; the in-memory server does not need the caller's context
+            Client = Factory.CreateSignedInClientAsync().GetAwaiter().GetResult();
         }
 
         public RecordingTransport Transport { get; } = new();

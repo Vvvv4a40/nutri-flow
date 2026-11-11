@@ -10,11 +10,6 @@ public sealed class LabelPhotoStore
     private readonly string _storagePath;
     private readonly Guid _ownerId;
 
-    public LabelPhotoStore(NutriFlowDbContext dbContext, string storagePath)
-        : this(dbContext, storagePath, GetLocalOwnerId(dbContext))
-    {
-    }
-
     public LabelPhotoStore(NutriFlowDbContext dbContext, string storagePath, Guid ownerId)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -117,6 +112,20 @@ public sealed class LabelPhotoStore
         return FindFile(_storagePath, fileName);
     }
 
+    // called after the rows are gone, so a failure here leaves an orphaned file rather than a broken row
+    public void DeleteFiles(IEnumerable<string> fileNames)
+    {
+        ArgumentNullException.ThrowIfNull(fileNames);
+
+        foreach (string fileName in fileNames)
+        {
+            if (GetMediaType(fileName) is not null)
+            {
+                File.Delete(Path.Combine(_storagePath, fileName));
+            }
+        }
+    }
+
     internal static StoredLabelPhoto? FindFile(string storagePath, string fileName)
     {
         string? mediaType = GetMediaType(fileName);
@@ -152,16 +161,6 @@ public sealed class LabelPhotoStore
             ".webp" => "image/webp",
             _ => null
         };
-    }
-
-    private static Guid GetLocalOwnerId(NutriFlowDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-
-        return dbContext.Users.AsNoTracking()
-            .Where(user => user.IsLegacyLocal)
-            .Select(user => user.Id)
-            .Single();
     }
 }
 

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.ExternalProducts;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -13,7 +14,7 @@ public sealed class CatalogSelectionTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         Product exact = CreateProduct("Молоко", 60m);
         Product estimated = CreateProduct("Молоко", 80.125m, DataQuality.Estimated);
         await catalog.AddAsync(exact);
@@ -38,14 +39,14 @@ public sealed class CatalogSelectionTests
         string alias;
         await using (NutriFlowDbContext context = database.CreateContext())
         {
-            LocalProductCatalog catalog = new(context);
+            LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
             await catalog.AddAsync(first);
             await catalog.AddAsync(second);
             alias = await catalog.CreateSelectionAliasAsync(second);
         }
 
         await using NutriFlowDbContext reopened = database.CreateContext();
-        Product selected = Assert.Single(await new LocalProductCatalog(reopened).FindByNameAsync(alias));
+        Product selected = Assert.Single(await new LocalProductCatalog(reopened, TestUsers.OwnerId).FindByNameAsync(alias));
         Assert.Equal(second.Name, selected.Name);
         Assert.Equal(second.NutritionPer100Grams.Calories, selected.NutritionPer100Grams.Calories);
         Assert.Equal(second.Source.Quality, selected.Source.Quality);
@@ -96,7 +97,7 @@ public sealed class CatalogSelectionTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         Product shared = CreateSharedProduct();
         await new ProductLookupService(catalog, new StubExternalProductProvider(shared))
             .FindByBarcodeAsync(shared.Barcode!);
@@ -116,7 +117,7 @@ public sealed class CatalogSelectionTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         Product original = CreateProduct("Молоко", 60m);
         await catalog.AddAsync(original);
         Product[] altered =
@@ -150,7 +151,7 @@ public sealed class CatalogSelectionTests
         await using TestDatabase database = new();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new(context);
+        LocalProductCatalog catalog = new(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateProduct("Молоко", 60.00m));
         Product sameValue = CreateProduct("Молоко", 60m);
 
@@ -173,10 +174,7 @@ public sealed class CatalogSelectionTests
     {
         Guid owner = Guid.NewGuid();
         await using NutriFlowDbContext context = database.CreateContext();
-        await context.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO "Users" ("Id", "CreatedAtUtc", "IsLegacyLocal")
-            VALUES ({owner}, {DateTimeOffset.UtcNow}, {false})
-            """);
+        await TestUsers.AddAsync(context, owner);
         return owner;
     }
 

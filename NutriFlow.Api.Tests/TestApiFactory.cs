@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using NutriFlow.Api.Services.Email;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Audio;
 using NutriFlow.Testing;
@@ -23,6 +25,8 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
     private readonly PostgresTestDatabase? _ownedDatabase;
     private readonly string _environment;
     private readonly string? _labelPhotoPath;
+    private readonly IReadOnlyDictionary<string, string?> _settings;
+    private readonly Action<IServiceCollection>? _configureServices;
 
     public TestApiFactory(
         bool applyMigrations = true,
@@ -32,7 +36,9 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         ISpeechTranscriber? transcriber = null,
         string? connectionString = null,
         string environment = "Development",
-        string? labelPhotoPath = null)
+        string? labelPhotoPath = null,
+        IReadOnlyDictionary<string, string?>? settings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         _applyMigrations = applyMigrations;
         _seedDemoData = seedDemoData;
@@ -44,7 +50,14 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         _connectionString = connectionString ?? _ownedDatabase!.ConnectionString;
         _environment = environment;
         _labelPhotoPath = labelPhotoPath;
+        _settings = settings ?? new Dictionary<string, string?>();
+        _configureServices = configureServices;
+        // the sign-in cookie is Secure: the test client keeps and sends it only over https
+        ClientOptions.BaseAddress = new Uri("https://localhost/");
     }
+
+    // what the server would have sent; the SMTP transport is not used in tests
+    public CapturingEmailOutbox Emails { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -71,6 +84,26 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Ai:Groq:VisionModel", "qwen-vision-test");
         builder.UseSetting("Ai:Groq:SpeechModel", "whisper-test");
         builder.UseSetting("Demo:SeedData", _seedDemoData.ToString());
+        builder.UseSetting("App:PublicUrl", "https://nutriflow.test/");
+        builder.UseSetting("Email:Smtp:Host", "smtp.nutriflow.test");
+        builder.UseSetting("Email:From", "NutriFlow <no-reply@nutriflow.test>");
+        builder.UseSetting("DataProtection:KeysPath", Path.Combine(_directoryPath, "dp-keys"));
+        // tests sign in far more often than a person could; the rate limit tests set their own limit
+        builder.UseSetting("Auth:RateLimit:PermitLimit", "100000");
+
+        foreach ((string key, string? value) in _settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IEmailOutbox>();
+            services.AddSingleton<IEmailOutbox>(Emails);
+            services.Configure<PasswordHasherOptions>(options =>
+                options.IterationCount = TestUsers.HashIterations);
+            _configureServices?.Invoke(services);
+        });
 
         if (_parser is not null)
         {
@@ -89,6 +122,12 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
                 services.AddSingleton(_transcriber);
             });
         }
+    }
+
+    protected override void ConfigureClient(HttpClient client)
+    {
+        base.ConfigureClient(client);
+        client.DefaultRequestHeaders.Add(TestAuth.ClientHeader, "tests");
     }
 
     public override async ValueTask DisposeAsync()

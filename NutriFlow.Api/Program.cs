@@ -24,6 +24,9 @@ app.MapGet(
     .WithTags("Application")
     .Produces<ApplicationCapabilitiesResponse>(StatusCodes.Status200OK);
 
+app.MapAuthEndpoints();
+app.MapAccountEndpoints();
+app.MapAdminEndpoints();
 app.MapMealSessionEndpoints();
 app.MapManualMealEndpoints();
 app.MapMealDraftEditEndpoints();

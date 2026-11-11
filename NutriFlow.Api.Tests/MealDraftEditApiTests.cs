@@ -23,7 +23,7 @@ public sealed class MealDraftEditApiTests
             [new DishDraft("Каша", [new IngredientDraft("Каша", 100m, DataQuality.Estimated)],
                 100m, DataQuality.Estimated, [new PortionDraft(100m, DataQuality.Estimated)])], []));
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddProductAsync(factory, client, "Каша");
         MealSessionResponse before = await CreateSessionAsync(factory, client);
 
@@ -62,7 +62,7 @@ public sealed class MealDraftEditApiTests
             [new DishDraft("Каша с молоком", [new IngredientDraft("Каша", 100m), new IngredientDraft("Молоко", 100m)],
                 200m, DataQuality.Exact, [new PortionDraft(100m)])], []);
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(draft));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddProductAsync(factory, client, "Каша");
         await AddProductAsync(factory, client, "Молоко");
         MealSessionResponse before = await CreateSessionAsync(factory, client);
@@ -87,7 +87,7 @@ public sealed class MealDraftEditApiTests
     public async Task Edit_UnknownDishReturnsDishNotFound(int index, string operation)
     {
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(CreateDraft()));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(factory, client);
 
         using HttpResponseMessage response = operation == "weight"
@@ -105,7 +105,7 @@ public sealed class MealDraftEditApiTests
     public async Task Edit_UnknownSessionReturnsMealSessionNotFound(string operation)
     {
         await using TestApiFactory factory = new(seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         string path = $"/api/meal-sessions/{Guid.NewGuid()}";
 
         using HttpResponseMessage response = operation switch
@@ -122,7 +122,7 @@ public sealed class MealDraftEditApiTests
     public async Task SetWeight_MissingWeightReturnsValidationFailed()
     {
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(CreateDraft()));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse before = await CreateSessionAsync(factory, client);
 
         using HttpResponseMessage response = await SetWeightAsync(client, before, 0, new { });
@@ -136,7 +136,7 @@ public sealed class MealDraftEditApiTests
     {
         StubParser parser = new(CreateDraft(2));
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddProductAsync(factory, client, "Каша");
         await AddProductAsync(factory, client, "Молоко");
         MealSessionResponse before = await CreateSessionAsync(factory, client);
@@ -167,7 +167,7 @@ public sealed class MealDraftEditApiTests
     public async Task ConfirmedSession_RejectsWeightChangeAndRemoval(int dishCount)
     {
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(CreateDraft(dishCount)));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddProductAsync(factory, client, "Каша");
         await AddProductAsync(factory, client, "Молоко");
         MealSessionResponse session = await CreateSessionAsync(factory, client);
@@ -192,7 +192,7 @@ public sealed class MealDraftEditApiTests
     public async Task EstimateMissing_FakeProviderReturnsAiNotConfigured()
     {
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(CreateUnknownDraft()));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse session = await CreateSessionAsync(factory, client);
         Assert.Equal("NeedsProducts", session.Status);
 
@@ -207,7 +207,7 @@ public sealed class MealDraftEditApiTests
         StubEstimator estimator = new();
         await using TestApiFactory source = new(seedDemoData: false, parser: new StubParser(CreateUnknownDraft()));
         await using WebApplicationFactory<Program> factory = WithEstimator(source, estimator);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse before = await CreateSessionAsync(factory, client);
         Assert.Equal("NeedsProducts", before.Status);
         Assert.False(before.CanConfirm);
@@ -262,7 +262,7 @@ public sealed class MealDraftEditApiTests
         StubEstimator estimator = new(exception);
         await using TestApiFactory source = new(seedDemoData: false, parser: new StubParser(CreateUnknownDraft()));
         await using WebApplicationFactory<Program> factory = WithEstimator(source, estimator);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse before = await CreateSessionAsync(factory, client);
         Assert.Equal("NeedsProducts", before.Status);
 
@@ -293,7 +293,7 @@ public sealed class MealDraftEditApiTests
     {
         StubParser parser = new(CreateDraft(2));
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         await AddProductAsync(factory, client, "Каша");
         await AddProductAsync(factory, client, "Молоко");
         MealSessionResponse before = await CreateSessionAsync(factory, client);
@@ -319,7 +319,7 @@ public sealed class MealDraftEditApiTests
     public async Task Edit_WithoutOneQuotedPreviewTokenChangesNothing(string? ifMatch, HttpStatusCode status, string code)
     {
         await using TestApiFactory factory = new(seedDemoData: false, parser: new StubParser(CreateDraft()));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse before = await CreateSessionAsync(factory, client);
         string path = $"/api/meal-sessions/{before.Id}/dishes/0";
 

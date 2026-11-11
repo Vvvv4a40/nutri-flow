@@ -20,7 +20,7 @@ public sealed class StartupConfigurationApiTests
     public async Task DevelopmentDefaults_EnableFakeProviderAndDemoData()
     {
         await using StartupApiFactory factory = new("Development");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await SignInAsync(factory);
 
         await AssertCapabilitiesAsync(client, "Fake", supportsAiInput: false, supportsSpeech: false);
         Assert.Equal(2, await factory.CountProductsAsync());
@@ -86,7 +86,7 @@ public sealed class StartupConfigurationApiTests
     public async Task ExplicitFakeProviderInProduction_RespectsDemoSetting(bool? seedDemoData, int productCount)
     {
         await using StartupApiFactory factory = new("Production", "Fake", seedDemoData);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await SignInAsync(factory);
 
         await AssertCapabilitiesAsync(client, "Fake", supportsAiInput: false, supportsSpeech: false);
         Assert.Equal(productCount, await factory.CountProductsAsync());
@@ -96,7 +96,7 @@ public sealed class StartupConfigurationApiTests
     public async Task DevelopmentWithExplicitSeedDisabled_DoesNotAddDemoProducts()
     {
         await using StartupApiFactory factory = new("Development", seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await SignInAsync(factory);
 
         await AssertCapabilitiesAsync(client, "Fake", supportsAiInput: false, supportsSpeech: false);
         Assert.Equal(0, await factory.CountProductsAsync());
@@ -122,11 +122,18 @@ public sealed class StartupConfigurationApiTests
     {
         await using StartupApiFactory factory = new(
             "Production", "gRoQ", seedDemoData: true, apiKey: "startup-dummy-key");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await SignInAsync(factory);
 
         await AssertCapabilitiesAsync(client, "Groq", supportsAiInput: true, supportsSpeech: true);
         Assert.Equal(0, await factory.CountProductsAsync());
         Assert.Equal(0, factory.ExternalRequestCount);
+    }
+
+    // the database is created by this start, so it has no test account until one is added
+    private static async Task<HttpClient> SignInAsync(StartupApiFactory factory)
+    {
+        await factory.AddUserAsync(TestUsers.OwnerEmail);
+        return await factory.CreateSignedInClientAsync();
     }
 
     private static async Task AssertCapabilitiesAsync(
@@ -215,7 +222,10 @@ public sealed class StartupConfigurationApiTests
                 ["Ai:Groq:TextModel"] = "test-text-model",
                 ["Ai:Groq:VisionModel"] = "test-vision-model",
                 ["Ai:Groq:SpeechModel"] = "test-speech-model",
-                ["Ai:Groq:SpeechLanguage"] = "ru"
+                ["Ai:Groq:SpeechLanguage"] = "ru",
+                ["App:PublicUrl"] = "https://nutriflow.test/",
+                ["Email:Smtp:Host"] = "smtp.nutriflow.test",
+                ["Email:From"] = "NutriFlow <no-reply@nutriflow.test>"
             };
 
             if (_provider is not null)

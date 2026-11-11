@@ -27,7 +27,7 @@ public sealed class MealSessionErrorBoundaryTests
             seedDemoData: false,
             parser: parser,
             environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         MealSessionResponse? session = operation == "message"
             ? await CreateSessionAsync(client, Guid.NewGuid())
             : null;
@@ -68,7 +68,7 @@ public sealed class MealSessionErrorBoundaryTests
             seedDemoData: false,
             parser: parser,
             environment: "Production");
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         Guid idempotencyKey = Guid.NewGuid();
         MealSessionResponse session = await CreateSessionAsync(client, idempotencyKey);
         await CorruptSessionAsync(factory, session.Id, corruptedField);
@@ -119,7 +119,7 @@ public sealed class MealSessionErrorBoundaryTests
         Guid sessionId,
         string field)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         int changedRows = field switch
         {
@@ -135,7 +135,7 @@ public sealed class MealSessionErrorBoundaryTests
 
     private static async Task<DatabaseSnapshot> ReadSnapshotAsync(TestApiFactory factory)
     {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = factory.CreateOwnerScope();
         NutriFlowDbContext dbContext = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
         DbConnection connection = dbContext.Database.GetDbConnection();
         await connection.OpenAsync();

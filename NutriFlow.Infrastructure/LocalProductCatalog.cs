@@ -16,18 +16,6 @@ public sealed class LocalProductCatalog
     private readonly NutriFlowDbContext _dbContext;
     private readonly Guid _ownerId;
 
-    public LocalProductCatalog(NutriFlowDbContext dbContext)
-    {
-        ArgumentNullException.ThrowIfNull(dbContext);
-
-        _dbContext = dbContext;
-        _ownerId = dbContext.Users
-            .AsNoTracking()
-            .Where(user => user.IsLegacyLocal)
-            .Select(user => user.Id)
-            .Single();
-    }
-
     public LocalProductCatalog(NutriFlowDbContext dbContext, Guid ownerId)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -39,6 +27,31 @@ public sealed class LocalProductCatalog
 
         _dbContext = dbContext;
         _ownerId = ownerId;
+    }
+
+    // nobody owns these, so no query of this instance matches a personal product
+    private LocalProductCatalog(NutriFlowDbContext dbContext)
+    {
+        _dbContext = dbContext;
+        _ownerId = Guid.Empty;
+    }
+
+    // demo products belong to nobody, so every account finds them
+    public static async Task<bool> AddSharedCatalogProductAsync(
+        NutriFlowDbContext dbContext,
+        Product product,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(product);
+
+        if (product.Source.Kind != NutritionSourceKind.NutriFlowCatalog)
+        {
+            throw new InvalidDataException("Only NutriFlow catalog products can be added without an owner.");
+        }
+
+        LocalProductCatalog catalog = new(dbContext);
+        return await catalog.AddCoreAsync(product, null, cancellationToken) is not null;
     }
 
     public async Task<bool> AddAsync(

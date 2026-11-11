@@ -1,5 +1,15 @@
+import { version } from "../../package.json";
 import { ApiException, NetworkError, isAbort } from "./errors";
 import type { paths } from "./schema";
+
+export const clientHeader = "X-NutriFlow-Client";
+
+// told about any 401 of a signed-in request: the cookie expired or the account is gone on another device
+let unauthorizedHandler: (() => void) | null = null;
+
+export function onUnauthorized(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
 
 export type Method = "get" | "post" | "put" | "delete";
 
@@ -53,7 +63,9 @@ export async function apiRequest<M extends Method, P extends PathsFor<M>>(
     body?: unknown;
   };
 
-  const headers = new Headers({ Accept: "application/json" });
+  // a page of another site cannot add this header without a cors preflight, so the server takes it as a sign
+  // that the request comes from this app and not from a form somewhere else that carries the cookie
+  const headers = new Headers({ Accept: "application/json", [clientHeader]: version });
   let content: BodyInit | undefined;
   if (body instanceof FormData) {
     // the browser sets the multipart boundary itself
@@ -80,7 +92,12 @@ export async function apiRequest<M extends Method, P extends PathsFor<M>>(
     throw new NetworkError({ cause: error });
   }
 
-  if (!response.ok) throw await readProblem(response);
+  if (!response.ok) {
+    const problem = await readProblem(response);
+    // a wrong password is a 401 too, but with its own code: only the generic one means the sign-in is gone
+    if (problem.status === 401 && problem.code === "unauthorized") unauthorizedHandler?.();
+    throw problem;
+  }
   return (await readBody(response)) as ResponseOf<P, M>;
 }
 
@@ -150,6 +167,8 @@ function fallbackCode(status: number, json: boolean): string {
   if (!json) return status >= 500 ? "server_unavailable" : "unexpected_response";
   const codes: Record<number, string> = {
     400: "invalid_request",
+    401: "unauthorized",
+    403: "forbidden",
     404: "not_found",
     409: "conflict",
     412: "precondition_failed",

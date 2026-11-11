@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
+using NutriFlow.Testing;
 
 namespace NutriFlow.Infrastructure.Tests;
 
@@ -26,12 +27,12 @@ public sealed class LocalProductCatalogTests
 
         await using (NutriFlowDbContext writeContext = database.CreateContext())
         {
-            LocalProductCatalog writeCatalog = new LocalProductCatalog(writeContext);
+            LocalProductCatalog writeCatalog = new LocalProductCatalog(writeContext, TestUsers.OwnerId);
             await writeCatalog.AddAsync(expected);
         }
 
         await using NutriFlowDbContext readContext = database.CreateContext();
-        LocalProductCatalog readCatalog = new LocalProductCatalog(readContext);
+        LocalProductCatalog readCatalog = new LocalProductCatalog(readContext, TestUsers.OwnerId);
 
         Product actual = Assert.Single(
             await readCatalog.FindByNameAsync(expected.Name));
@@ -63,7 +64,7 @@ public sealed class LocalProductCatalogTests
         Product product = CreateManualProduct("Гречка", 320m);
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(product);
 
         Product actual = Assert.Single(
@@ -80,7 +81,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateManualProduct("Гречка", 320m));
 
         IReadOnlyList<Product> products = await catalog.FindByNameAsync("Греч");
@@ -95,7 +96,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateManualProduct("Кефир", 50m));
         await catalog.AddAsync(CreateManualProduct(" кЕфИр ", 60m));
 
@@ -114,7 +115,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateManualProduct("Caf\u00e9", 40m));
 
         IReadOnlyList<Product> products =
@@ -139,7 +140,7 @@ public sealed class LocalProductCatalogTests
             "0123456789012");
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(product);
 
         Product actual = Assert.IsType<Product>(
@@ -157,7 +158,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         Product first = new Product(
             "First",
             new NutritionValues(100m, 10m, 5m, 4m),
@@ -187,7 +188,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         Product external = new Product(
             "Brand milk",
             new NutritionValues(61m, 3m, 3.2m, 4.7m),
@@ -228,7 +229,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         Product product = new Product(
             "Manufacturer milk",
             new NutritionValues(60m, 3m, 3m, 4m),
@@ -254,7 +255,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         Product product = CreateManualProduct("Творог", 120m);
 
         bool firstWasAdded = await catalog.AddAsync(product);
@@ -275,7 +276,7 @@ public sealed class LocalProductCatalogTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAnyAsync<ArgumentException>(
             () => catalog.FindByNameAsync(name!));
@@ -287,7 +288,7 @@ public sealed class LocalProductCatalogTests
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
 
         await Assert.ThrowsAsync<ArgumentNullException>(
             () => catalog.AddAsync(null!));
@@ -302,7 +303,7 @@ public sealed class LocalProductCatalogTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context);
+        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(CreateManualProduct("Рис", 340m));
 
         Assert.Single(await catalog.FindByNameAsync("Рис"));

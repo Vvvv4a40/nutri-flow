@@ -1,15 +1,16 @@
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
+using NutriFlow.Infrastructure.Persistence;
 
 namespace NutriFlow.Api.Services;
 
 public static class DemoCatalogSeeder
 {
     public static async Task SeedAsync(
-        LocalProductCatalog catalog,
+        NutriFlowDbContext dbContext,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(dbContext);
 
         NutritionSource source = new NutritionSource(
             NutritionSourceKind.NutriFlowCatalog,
@@ -29,7 +30,7 @@ public static class DemoCatalogSeeder
 
         foreach (Product product in products)
         {
-            await catalog.AddAsync(product, cancellationToken);
+            await LocalProductCatalog.AddSharedCatalogProductAsync(dbContext, product, cancellationToken);
         }
     }
 }

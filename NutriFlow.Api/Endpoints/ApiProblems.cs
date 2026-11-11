@@ -81,6 +81,8 @@ internal static class ApiProblems
     public static string DefaultCode(int statusCode) => statusCode switch
     {
         StatusCodes.Status400BadRequest => "invalid_request",
+        StatusCodes.Status401Unauthorized => "unauthorized",
+        StatusCodes.Status403Forbidden => "forbidden",
         StatusCodes.Status404NotFound => "not_found",
         StatusCodes.Status409Conflict => "conflict",
         StatusCodes.Status412PreconditionFailed => "precondition_failed",

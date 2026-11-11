@@ -82,7 +82,7 @@ public sealed class ApiTestDiagnosticsTests
             seedDemoData: false, environment: "Production",
             parser: new ThrowingParser(new InvalidOperationException(detail,
                 new PostgresException("synthetic failure", "ERROR", "ERROR", PostgresErrorCodes.DeadlockDetected))));
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = await client.PostAsJsonAsync("/api/meal-sessions",
             new CreateMealSessionRequest(["Проверочное сообщение"], new DateOnly(2026, 10, 6)));
 
@@ -131,7 +131,7 @@ public sealed class ApiTestDiagnosticsTests
         Assert.DoesNotContain($"Database: {configuredDatabase}", failure.Message, StringComparison.Ordinal);
         Assert.Contains("diagnostic body", failure.Message, StringComparison.Ordinal);
         Assert.Contains("No server errors were recorded.", failure.Message, StringComparison.Ordinal);
-        await using AsyncServiceScope scope = child.Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = child.CreateOwnerScope();
         Assert.Equal(System.Data.ConnectionState.Closed,
             scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>().Database.GetDbConnection().State);
     }
@@ -141,8 +141,8 @@ public sealed class ApiTestDiagnosticsTests
     {
         await using TestApiFactory first = new(seedDemoData: false);
         await using TestApiFactory second = new(seedDemoData: false);
-        using HttpClient firstClient = first.CreateClient();
-        using HttpClient secondClient = second.CreateClient();
+        using HttpClient firstClient = await first.CreateSignedInClientAsync();
+        using HttpClient secondClient = await second.CreateSignedInClientAsync();
         ILogger firstLogger = first.Services.GetRequiredService<ILogger<ApiTestDiagnosticsTests>>();
         ILogger secondLogger = second.Services.GetRequiredService<ILogger<ApiTestDiagnosticsTests>>();
 
@@ -172,7 +172,7 @@ public sealed class ApiTestDiagnosticsTests
     public async Task FailedAssertion_PreservesStatusFailureWhenResponseContentCannotBeRead()
     {
         await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
-        using HttpClient client = factory.CreateClient();
+        using HttpClient client = await factory.CreateSignedInClientAsync();
         using HttpResponseMessage response = new(HttpStatusCode.BadGateway) { Content = new UnreadableContent() };
 
         TrueException failure = await Assert.ThrowsAsync<TrueException>(

@@ -1393,6 +1393,47 @@
     gap: 10px;
 }
 
+/* sign-in screens: the welcome layout in one column that stays phone-wide on a large screen */
+
+/* short screens stand in the middle instead of at the bottom */
+.nf-auth::after {
+    content: "";
+    flex: 1 1 0;
+}
+
+.nf-auth__column {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    width: 100%;
+    max-width: 30rem;
+    margin-inline: auto;
+}
+
+.nf-auth__title {
+    margin: 0;
+    color: var(--highlight);
+    font-size: min(1.75rem, 9vw);
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.nf-auth__title:focus,
+.nf-welcome__title:focus {
+    outline: none;
+}
+
+.nf-auth__fields,
+.nf-auth__policy {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.nf-auth__hint {
+    color: var(--muted);
+}
+
 /* settings */
 
 /* four columns at most, as on the phone; with large system text or a narrow screen they get fewer, not the words broken */
