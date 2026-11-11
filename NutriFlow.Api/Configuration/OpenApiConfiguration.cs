@@ -18,11 +18,6 @@ internal static class OpenApiConfiguration
             if (type == typeof(decimal))
             {
                 schema.Format = "decimal";
-                if (context.ParameterDescription is null)
-                {
-                    schema.Type &= ~JsonSchemaType.String;
-                    schema.Pattern = null;
-                }
             }
 
             // every problem response carries the machine code the client chooses its text by

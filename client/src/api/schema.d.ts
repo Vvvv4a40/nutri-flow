@@ -89,23 +89,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/meal-drafts/parse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Builds a structured meal draft from captured messages. */
-        post: operations["ParseMealDraft"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/meal-sessions/manual-meal": {
         parameters: {
             query?: never;
@@ -463,20 +446,20 @@ export interface components {
             basis: components["schemas"]["NutritionBasis"];
             name: null | string;
             /** Format: decimal */
-            calories: number | string;
+            calories: number;
             /** Format: decimal */
-            proteinGrams: number | string;
+            proteinGrams: number;
             /** Format: decimal */
-            fatGrams: number | string;
+            fatGrams: number;
             /** Format: decimal */
-            carbohydratesGrams: number | string;
+            carbohydratesGrams: number;
             barcode?: null | string;
         };
         CreateManualDishRequest: {
             name: null | string;
             ingredients: null | components["schemas"]["ManualIngredientRequest"][];
             /** Format: decimal */
-            finalWeightInGrams: null | number | string;
+            finalWeightInGrams: null | number;
             /** Format: date */
             mealDate: null | string;
             /** @default Exact */
@@ -484,9 +467,9 @@ export interface components {
         };
         CreateManualMealRequest: {
             /** Format: int32 */
-            productId: null | number | string;
+            productId: null | number;
             /** Format: decimal */
-            weightInGrams: null | number | string;
+            weightInGrams: null | number;
             /** Format: date */
             mealDate: null | string;
             /** @default Exact */
@@ -495,13 +478,13 @@ export interface components {
         CreateManualProductRequest: {
             name: null | string;
             /** Format: decimal */
-            calories: number | string;
+            calories: number;
             /** Format: decimal */
-            proteinGrams: number | string;
+            proteinGrams: number;
             /** Format: decimal */
-            fatGrams: number | string;
+            fatGrams: number;
             /** Format: decimal */
-            carbohydratesGrams: number | string;
+            carbohydratesGrams: number;
             isEstimated: null | boolean;
             barcode?: null | string;
         };
@@ -516,7 +499,7 @@ export interface components {
             /** Format: uuid */
             savedDishId: null | string;
             /** Format: decimal */
-            weightInGrams: null | number | string;
+            weightInGrams: null | number;
             /** Format: date */
             mealDate: null | string;
             /** @default Exact */
@@ -533,14 +516,6 @@ export interface components {
         };
         /** @enum {unknown} */
         DataQuality: "Unknown" | "Exact" | "Verified" | "Estimated";
-        DishDraftResponse: {
-            name: string;
-            ingredients: components["schemas"]["IngredientDraftResponse"][];
-            /** Format: decimal */
-            finalWeightInGrams: null | number;
-            finalWeightQuality: string;
-            portions: components["schemas"]["PortionDraftResponse"][];
-        };
         DishPreviewResponse: {
             name: string;
             /** Format: decimal */
@@ -557,7 +532,7 @@ export interface components {
             type?: null | string;
             title?: null | string;
             /** Format: int32 */
-            status?: null | number | string;
+            status?: null | number;
             detail?: null | string;
             instance?: null | string;
             errors?: {
@@ -568,17 +543,6 @@ export interface components {
         };
         /** Format: binary */
         IFormFile: string;
-        IngredientDraftResponse: {
-            productName: string;
-            /** Format: decimal */
-            weightInGrams: null | number;
-            weightQuality: string;
-            /** Format: decimal */
-            removedWeightInGrams: null | number;
-            removedWeightQuality: string;
-            /** Format: decimal */
-            includedWeightInGrams: null | number;
-        };
         IngredientPreviewResponse: {
             productName: string;
             /** Format: decimal */
@@ -594,24 +558,18 @@ export interface components {
         };
         ManualIngredientRequest: {
             /** Format: int32 */
-            productId: null | number | string;
+            productId: null | number;
             /** Format: decimal */
-            weightInGrams: null | number | string;
+            weightInGrams: null | number;
             /** @default Exact */
             weightQuality: components["schemas"]["DataQuality"];
             /**
              * Format: decimal
              * @default 0
              */
-            removedWeightInGrams: number | string;
+            removedWeightInGrams: number;
             /** @default Exact */
             removedWeightQuality: components["schemas"]["DataQuality"];
-        };
-        MealDraftResponse: {
-            sessionState: string;
-            dishes: components["schemas"]["DishDraftResponse"][];
-            clarificationQuestions: string[];
-            requiresClarification: boolean;
         };
         MealEntryResponse: {
             name: string;
@@ -623,12 +581,12 @@ export interface components {
              * Format: int32
              * @default 0
              */
-            id: number | string;
+            id: number;
             /**
              * Format: int32
              * @default 0
              */
-            revision: number | string;
+            revision: number;
         };
         /** @enum {unknown} */
         MealSessionPurpose: "Diary" | "CreateDish";
@@ -674,16 +632,6 @@ export interface components {
             /** Format: decimal */
             carbohydratesGrams: number;
         };
-        ParseMealDraftRequest: {
-            messages: null | string[];
-        };
-        PortionDraftResponse: {
-            /** Format: decimal */
-            weightInGrams: null | number;
-            /** Format: decimal */
-            fractionOfDish: null | number;
-            weightQuality: string;
-        };
         PortionPreviewResponse: {
             /** Format: decimal */
             weightInGrams: null | number;
@@ -697,7 +645,7 @@ export interface components {
             type?: null | string;
             title?: null | string;
             /** Format: int32 */
-            status?: null | number | string;
+            status?: null | number;
             detail?: null | string;
             instance?: null | string;
             /** @description Machine-readable error code, for example product_not_found. */
@@ -719,7 +667,7 @@ export interface components {
             sourceReference: null | string;
             barcode: null | string;
             /** Format: int32 */
-            id?: null | number | string;
+            id?: null | number;
         };
         SavedDishDetailResponse: {
             savedDish: components["schemas"]["SavedDishResponse"];
@@ -738,17 +686,17 @@ export interface components {
         };
         SetDailyGoalRequest: {
             /** Format: decimal */
-            calories: number | string;
+            calories: number;
             /** Format: decimal */
-            proteinGrams: number | string;
+            proteinGrams: number;
             /** Format: decimal */
-            fatGrams: number | string;
+            fatGrams: number;
             /** Format: decimal */
-            carbohydratesGrams: number | string;
+            carbohydratesGrams: number;
         };
         SetDishWeightRequest: {
             /** Format: decimal */
-            weightInGrams: null | number | string;
+            weightInGrams: null | number;
         };
         SpeechTranscriptionResponse: {
             text: string;
@@ -757,7 +705,7 @@ export interface components {
         Stream: string;
         UpdateMealEntryRequest: {
             /** Format: decimal */
-            weightInGrams: null | number | string;
+            weightInGrams: null | number;
             /** @default Exact */
             weightQuality: components["schemas"]["DataQuality"];
         };
@@ -1096,7 +1044,7 @@ export interface operations {
                         type?: null | string;
                         title?: null | string;
                         /** Format: int32 */
-                        status?: null | number | string;
+                        status?: null | number;
                         detail?: null | string;
                         instance?: null | string;
                         /** @description Machine-readable error code, for example product_not_found. */
@@ -1106,93 +1054,6 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    ParseMealDraft: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": null | components["schemas"]["ParseMealDraftRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MealDraftResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
-                };
-            };
-            /** @description Unsupported Media Type */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Unprocessable Entity */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Bad Gateway */
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description Gateway Timeout */
-            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2032,7 +1893,7 @@ export interface operations {
             query?: {
                 name?: string;
                 q?: string;
-                limit?: number | string;
+                limit?: number;
             };
             header?: never;
             path?: never;

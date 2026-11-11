@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
@@ -21,6 +22,9 @@ internal static class ServiceRegistration
     public static string AddNutriFlowServices(this WebApplicationBuilder builder)
     {
         string aiProvider = ConfigureAiProvider(builder);
+        // a number in a request body must be a JSON number: the default also accepts "12.5", and the schema then says number or string
+        builder.Services.ConfigureHttpJsonOptions(options =>
+            options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict);
         builder.Services.AddOpenApi(OpenApiConfiguration.Configure);
         builder.Services.AddProblemDetails(options =>
             options.CustomizeProblemDetails = context =>
@@ -101,7 +105,10 @@ internal static class ServiceRegistration
         builder.Services.AddScoped<MealSessionStore>();
         builder.Services.AddScoped<DailyDiaryStore>();
         builder.Services.AddScoped<SavedDishStore>();
-        builder.Services.AddScoped<MealWorkflowService>();
+        builder.Services.AddScoped<MealPreviewBuilder>();
+        builder.Services.AddScoped<MealSessionService>();
+        builder.Services.AddScoped<DailyDiaryService>();
+        builder.Services.AddScoped<SavedDishService>();
         builder.Services.AddScoped<ManualMealService>();
         builder.Services.AddScoped<MealDraftEditService>();
         builder.Services.Configure<FormOptions>(options =>

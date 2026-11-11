@@ -8,7 +8,7 @@ namespace NutriFlow.Api.Services;
 // changes to a calculation that need no new description: a line changed or removed by hand, and nutrition looked for
 // again when the estimate failed while the description was parsed or a food became unknown later
 public sealed class MealDraftEditService(
-    MealWorkflowService workflow,
+    MealSessionService sessionService,
     MealSessionStore sessions,
     LocalProductCatalog catalog,
     SavedDishStore dishes,
@@ -24,7 +24,7 @@ public sealed class MealDraftEditService(
         }
 
         RequireDish(session, previewToken, dishIndex);
-        return await workflow.ChangeDraftAsync(sessionId,
+        return await sessionService.ChangeDraftAsync(sessionId,
             draft => DraftEdits.SetWeight(draft, dishIndex, grams),
             draft => DraftEdits.DescribeWeight(draft, dishIndex, grams),
             cancellationToken, previewToken);
@@ -45,7 +45,7 @@ public sealed class MealDraftEditService(
             throw new MealDraftEditException("last_dish", "В расчёте должна остаться хотя бы одна строка.");
         }
 
-        return await workflow.ChangeDraftAsync(sessionId,
+        return await sessionService.ChangeDraftAsync(sessionId,
             draft => DraftEdits.Remove(draft, dishIndex),
             draft => DraftEdits.DescribeRemoval(draft, dishIndex),
             cancellationToken, previewToken);
@@ -69,7 +69,7 @@ public sealed class MealDraftEditService(
             throw new MealParserResponseException(exception);
         }
 
-        return await workflow.FindAsync(sessionId, cancellationToken);
+        return await sessionService.FindAsync(sessionId, cancellationToken);
     }
 
     // the client names the version of the calculation it saw, so an index always means the line it showed

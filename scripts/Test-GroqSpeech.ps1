@@ -66,17 +66,17 @@ try {
         $form.Dispose()
     }
 
-    $payload = @{ messages = @($transcription.text) } | ConvertTo-Json
+    $payload = @{ messages = @($transcription.text); mealDate = (Get-Date -Format 'yyyy-MM-dd') } | ConvertTo-Json
     $requestContent = [System.Net.Http.StringContent]::new($payload, [System.Text.Encoding]::UTF8, 'application/json')
 
     try {
-        $response = $client.PostAsync('api/meal-drafts/parse', $requestContent).GetAwaiter().GetResult()
+        $response = $client.PostAsync('api/meal-sessions', $requestContent).GetAwaiter().GetResult()
 
         try {
             $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
 
             if (-not $response.IsSuccessStatusCode) {
-                throw "Meal parsing returned HTTP $([int]$response.StatusCode): $body"
+                throw "Meal session creation returned HTTP $([int]$response.StatusCode): $body"
             }
 
             $draft = $body | ConvertFrom-Json
@@ -96,7 +96,7 @@ try {
                 throw "The recognized meal values differ from the spoken example: $body"
             }
 
-            Write-Host 'PASS: generated Russian speech -> text -> structured meal draft.'
+            Write-Host 'PASS: generated Russian speech -> text -> structured meal preview.'
             $draft | ConvertTo-Json -Depth 8
         }
         finally {

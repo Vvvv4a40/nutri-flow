@@ -68,27 +68,13 @@ internal static class MealSessionEndpoints
                     Schema = problem
                 };
             });
-
-        app.MapPost("/api/meal-drafts/parse", ParseMealDraftAsync)
-            .WithName("ParseMealDraft")
-            .RequireRateLimiting("external-services")
-            .WithSummary("Builds a structured meal draft from captured messages.")
-            .WithTags("Meal drafts")
-            .Produces<MealDraftResponse>(StatusCodes.Status200OK)
-            .ProducesValidationProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .ProducesProblem(StatusCodes.Status502BadGateway)
-            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
-            .ProducesProblem(StatusCodes.Status504GatewayTimeout)
-            .ProducesProblem(StatusCodes.Status429TooManyRequests);
     }
 
     private static async Task<IResult> CreateMealSessionAsync(
         CreateMealSessionRequest? request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKeyHeader,
         HttpContext context,
-        MealWorkflowService workflow,
+        MealSessionService sessions,
         CancellationToken cancellationToken)
     {
         if (request is null)
@@ -108,7 +94,7 @@ internal static class MealSessionEndpoints
 
         try
         {
-            MealSessionCreationResult creation = await workflow.CreateAsync(
+            MealSessionCreationResult creation = await sessions.CreateAsync(
                 request.Messages,
                 request.MealDate ?? DateOnly.FromDateTime(DateTime.Today),
                 cancellationToken,
@@ -144,10 +130,10 @@ internal static class MealSessionEndpoints
 
     private static async Task<IResult> GetMealSessionAsync(
         Guid id,
-        MealWorkflowService workflow,
+        MealSessionService sessions,
         CancellationToken cancellationToken)
     {
-        MealSessionResponse? response = await workflow.FindAsync(
+        MealSessionResponse? response = await sessions.FindAsync(
             id,
             cancellationToken);
 
@@ -161,7 +147,7 @@ internal static class MealSessionEndpoints
         AddMealSessionMessageRequest? request,
         [FromHeader(Name = "Idempotency-Key")] string? idempotencyKeyHeader,
         HttpContext context,
-        MealWorkflowService workflow,
+        MealSessionService sessions,
         ManualMealService manualMeals,
         CancellationToken cancellationToken)
     {
@@ -178,7 +164,7 @@ internal static class MealSessionEndpoints
         try
         {
             await manualMeals.RequireUnambiguousSelectionAsync(id, cancellationToken);
-            MealSessionResponse? response = await workflow.AddMessageAsync(
+            MealSessionResponse? response = await sessions.AddMessageAsync(
                 id,
                 request.Message,
                 cancellationToken,
@@ -225,7 +211,7 @@ internal static class MealSessionEndpoints
     private static async Task<IResult> ConfirmMealSessionAsync(
         Guid id,
         ConfirmMealSessionRequest? request,
-        MealWorkflowService workflow,
+        MealSessionService sessions,
         CancellationToken cancellationToken)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.PreviewToken))
@@ -237,7 +223,7 @@ internal static class MealSessionEndpoints
 
         try
         {
-            outcome = await workflow.ConfirmAsync(id, request.PreviewToken, cancellationToken);
+            outcome = await sessions.ConfirmAsync(id, request.PreviewToken, cancellationToken);
         }
         catch (MealSessionConflictException exception)
         {
@@ -274,77 +260,9 @@ internal static class MealSessionEndpoints
             : Results.Json(response, statusCode: StatusCodes.Status409Conflict);
     }
 
-    private static async Task<IResult> ParseMealDraftAsync(
-        ParseMealDraftRequest? request,
-        IMealParser parser,
-        HttpContext context,
-        CancellationToken cancellationToken)
-    {
-        if (request is null ||
-            request.Messages is null ||
-            request.Messages.Count == 0)
-        {
-            return InvalidMessages(
-                "At least one captured message is required.");
-        }
-
-        if (request.Messages.Count > 50)
-        {
-            return InvalidMessages("A capture session cannot contain more than 50 messages.");
-        }
-
-        CaptureSession session = new CaptureSession();
-        int totalCharacterCount = 0;
-
-        foreach (string? message in request.Messages)
-        {
-            if (string.IsNullOrWhiteSpace(message))
-            {
-                return InvalidMessages(
-                    "Messages cannot contain null, empty, or whitespace-only values.");
-            }
-
-            if (message.Length > 4000)
-            {
-                return InvalidMessages("A single message cannot exceed 4000 characters.");
-            }
-
-            totalCharacterCount += message.Length;
-
-            if (totalCharacterCount > 20_000)
-            {
-                return InvalidMessages("Captured messages cannot exceed 20000 characters in total.");
-            }
-
-            session.AddEvent(new InputEvent(message));
-        }
-
-        session.FinishCollecting();
-
-        try
-        {
-            MealDraft mealDraft = await parser.ParseAsync(
-                session,
-                cancellationToken);
-            return Results.Ok(MapResponse(session, mealDraft));
-        }
-        catch (NotSupportedException exception)
-        {
-            return InputNotSupported(exception);
-        }
-        catch (InvalidDataException exception)
-        {
-            return ApiProblems.AiFailure(new MealParserResponseException(exception), context, cancellationToken)!;
-        }
-        catch (Exception exception) when (ApiProblems.AiFailure(exception, context, cancellationToken) is { } failure)
-        {
-            return failure;
-        }
-    }
-
     private static IResult InvalidMessages(string message)
     {
-        return ApiProblems.Invalid(nameof(ParseMealDraftRequest.Messages), message);
+        return ApiProblems.Invalid(nameof(CreateMealSessionRequest.Messages), message);
     }
 
     private static IResult IdempotencyConflict(MealSessionConflictException exception)
@@ -363,51 +281,5 @@ internal static class MealSessionEndpoints
             "input_not_supported",
             "The input sequence is not supported.",
             exception.Message);
-    }
-
-    private static MealDraftResponse MapResponse(
-        CaptureSession session,
-        MealDraft mealDraft)
-    {
-        List<DishDraftResponse> dishes = new List<DishDraftResponse>();
-
-        foreach (DishDraft dish in mealDraft.Dishes)
-        {
-            List<IngredientDraftResponse> ingredients =
-                new List<IngredientDraftResponse>();
-
-            foreach (IngredientDraft ingredient in dish.Ingredients)
-            {
-                ingredients.Add(
-                    new IngredientDraftResponse(
-                        ingredient.ProductName,
-                        ingredient.WeightInGrams,
-                        ingredient.WeightQuality.ToString(),
-                        ingredient.RemovedWeightInGrams,
-                        ingredient.RemovedWeightQuality.ToString(),
-                        ingredient.IncludedWeightInGrams));
-            }
-
-            List<PortionDraftResponse> portions = dish.Portions
-                .Select(portion => new PortionDraftResponse(
-                    portion.WeightInGrams,
-                    portion.FractionOfDish,
-                    portion.WeightQuality.ToString()))
-                .ToList();
-
-            dishes.Add(
-                new DishDraftResponse(
-                    dish.Name,
-                    ingredients,
-                    dish.FinalWeightInGrams,
-                    dish.FinalWeightQuality.ToString(),
-                    portions));
-        }
-
-        return new MealDraftResponse(
-            session.State.ToString(),
-            dishes,
-            new List<string>(mealDraft.ClarificationQuestions),
-            mealDraft.RequiresClarification);
     }
 }

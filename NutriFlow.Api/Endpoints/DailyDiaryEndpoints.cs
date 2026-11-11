@@ -26,7 +26,7 @@ internal static class DailyDiaryEndpoints
     private static async Task<IResult> SetDailyGoalAsync(
         DateOnly date,
         SetDailyGoalRequest? request,
-        MealWorkflowService workflow,
+        DailyDiaryService diary,
         CancellationToken cancellationToken)
     {
         if (request is null)
@@ -36,8 +36,8 @@ internal static class DailyDiaryEndpoints
 
         try
         {
-            await workflow.SetDailyGoalAsync(date, request, cancellationToken);
-            DailyProgressResponse response = await workflow.GetDailyProgressAsync(
+            await diary.SetDailyGoalAsync(date, request, cancellationToken);
+            DailyProgressResponse response = await diary.GetDailyProgressAsync(
                 date,
                 cancellationToken);
 
@@ -53,10 +53,10 @@ internal static class DailyDiaryEndpoints
     private static async Task<IResult> GetDailyProgressAsync(
         DateOnly date,
         bool? carryGoalOver,
-        MealWorkflowService workflow,
+        DailyDiaryService diary,
         CancellationToken cancellationToken)
     {
-        return Results.Ok(await workflow.GetDailyProgressAsync(
+        return Results.Ok(await diary.GetDailyProgressAsync(
             date,
             carryGoalOver ?? false,
             cancellationToken));

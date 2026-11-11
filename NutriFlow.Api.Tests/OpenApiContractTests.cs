@@ -5,10 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace NutriFlow.Api.Tests;
 
-public sealed class MobileOpenApiContractTests
+public sealed class OpenApiContractTests
 {
     [Fact]
-    public async Task OpenApi_ListsEveryMobileOperationWithStableRouteMethodAndName()
+    public async Task OpenApi_ListsEveryOperationWithStableRouteMethodAndName()
     {
         await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
         using HttpClient client = factory.CreateClient();
@@ -20,7 +20,6 @@ public sealed class MobileOpenApiContractTests
             "get /api/meal-sessions/{id} GetMealSession",
             "post /api/meal-sessions/{id}/messages AddMealSessionMessage",
             "post /api/meal-sessions/{id}/confirm ConfirmMealSession",
-            "post /api/meal-drafts/parse ParseMealDraft",
             "post /api/meal-sessions/manual-meal CreateManualMeal",
             "post /api/meal-sessions/manual-dish CreateManualDish",
             "post /api/meal-sessions/saved-dish-meal CreateSavedDishMeal",
@@ -61,8 +60,7 @@ public sealed class MobileOpenApiContractTests
         Assert.All(search, parameter => Assert.Equal("query", parameter.GetProperty("in").GetString()));
         AssertType(search[0].GetProperty("schema"), "string");
         AssertType(search[1].GetProperty("schema"), "string");
-        Assert.Contains("integer", search[2].GetProperty("schema").GetProperty("type").EnumerateArray()
-            .Select(type => type.GetString()));
+        AssertType(search[2].GetProperty("schema"), "integer");
     }
 
     [Fact]

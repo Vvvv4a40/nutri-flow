@@ -422,11 +422,9 @@
                       ]
                     },
                     "status": {
-                      "pattern": "^-?(?:0|[1-9]\\d*)$",
                       "type": [
                         "null",
-                        "integer",
-                        "string"
+                        "integer"
                       ],
                       "format": "int32"
                     },
@@ -473,113 +471,6 @@
           },
           "404": {
             "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/meal-drafts/parse": {
-      "post": {
-        "tags": [
-          "Meal drafts"
-        ],
-        "summary": "Builds a structured meal draft from captured messages.",
-        "operationId": "ParseMealDraft",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ParseMealDraftRequest"
-                  }
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MealDraftResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "Bad Gateway",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "504": {
-            "description": "Gateway Timeout",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -901,7 +792,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1026,7 +916,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1315,7 +1204,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1356,7 +1244,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1460,7 +1347,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1747,11 +1633,7 @@
             "name": "limit",
             "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
+              "type": "integer",
               "format": "int32"
             }
           }
@@ -2341,35 +2223,19 @@
             ]
           },
           "calories": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "proteinGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "fatGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "carbohydratesGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "barcode": {
@@ -2405,11 +2271,9 @@
             }
           },
           "finalWeightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           },
@@ -2435,20 +2299,16 @@
         "type": "object",
         "properties": {
           "productId": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
           "weightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           },
@@ -2483,35 +2343,19 @@
             ]
           },
           "calories": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "proteinGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "fatGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "carbohydratesGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "isEstimated": {
@@ -2572,11 +2416,9 @@
             "format": "uuid"
           },
           "weightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           },
@@ -2656,43 +2498,6 @@
           "Verified",
           "Estimated"
         ]
-      },
-      "DishDraftResponse": {
-        "required": [
-          "name",
-          "ingredients",
-          "finalWeightInGrams",
-          "finalWeightQuality",
-          "portions"
-        ],
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "ingredients": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/IngredientDraftResponse"
-            }
-          },
-          "finalWeightInGrams": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          },
-          "finalWeightQuality": {
-            "type": "string"
-          },
-          "portions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PortionDraftResponse"
-            }
-          }
-        }
       },
       "DishPreviewResponse": {
         "required": [
@@ -2786,11 +2591,9 @@
             ]
           },
           "status": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -2824,49 +2627,6 @@
       "IFormFile": {
         "type": "string",
         "format": "binary"
-      },
-      "IngredientDraftResponse": {
-        "required": [
-          "productName",
-          "weightInGrams",
-          "weightQuality",
-          "removedWeightInGrams",
-          "removedWeightQuality",
-          "includedWeightInGrams"
-        ],
-        "type": "object",
-        "properties": {
-          "productName": {
-            "type": "string"
-          },
-          "weightInGrams": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          },
-          "weightQuality": {
-            "type": "string"
-          },
-          "removedWeightInGrams": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          },
-          "removedWeightQuality": {
-            "type": "string"
-          },
-          "includedWeightInGrams": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          }
-        }
       },
       "IngredientPreviewResponse": {
         "required": [
@@ -2941,20 +2701,16 @@
         "type": "object",
         "properties": {
           "productId": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
           "weightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           },
@@ -2963,46 +2719,13 @@
             "$ref": "#/components/schemas/DataQuality"
           },
           "removedWeightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal",
             "default": 0
           },
           "removedWeightQuality": {
             "default": "Exact",
             "$ref": "#/components/schemas/DataQuality"
-          }
-        }
-      },
-      "MealDraftResponse": {
-        "required": [
-          "sessionState",
-          "dishes",
-          "clarificationQuestions",
-          "requiresClarification"
-        ],
-        "type": "object",
-        "properties": {
-          "sessionState": {
-            "type": "string"
-          },
-          "dishes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DishDraftResponse"
-            }
-          },
-          "clarificationQuestions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "requiresClarification": {
-            "type": "boolean"
           }
         }
       },
@@ -3029,20 +2752,12 @@
             "type": "string"
           },
           "id": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32",
             "default": 0
           },
           "revision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32",
             "default": 0
           }
@@ -3215,50 +2930,6 @@
           }
         }
       },
-      "ParseMealDraftRequest": {
-        "required": [
-          "messages"
-        ],
-        "type": "object",
-        "properties": {
-          "messages": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "PortionDraftResponse": {
-        "required": [
-          "weightInGrams",
-          "fractionOfDish",
-          "weightQuality"
-        ],
-        "type": "object",
-        "properties": {
-          "weightInGrams": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          },
-          "fractionOfDish": {
-            "type": [
-              "null",
-              "number"
-            ],
-            "format": "decimal"
-          },
-          "weightQuality": {
-            "type": "string"
-          }
-        }
-      },
       "PortionPreviewResponse": {
         "required": [
           "weightInGrams",
@@ -3323,11 +2994,9 @@
             ]
           },
           "status": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           },
@@ -3405,11 +3074,9 @@
             ]
           },
           "id": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
           }
@@ -3474,35 +3141,19 @@
         "type": "object",
         "properties": {
           "calories": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "proteinGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "fatGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           },
           "carbohydratesGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-            "type": [
-              "number",
-              "string"
-            ],
+            "type": "number",
             "format": "decimal"
           }
         }
@@ -3514,11 +3165,9 @@
         "type": "object",
         "properties": {
           "weightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           }
@@ -3546,11 +3195,9 @@
         "type": "object",
         "properties": {
           "weightInGrams": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
             "type": [
               "null",
-              "number",
-              "string"
+              "number"
             ],
             "format": "decimal"
           },
@@ -3594,9 +3241,6 @@
     },
     {
       "name": "Meal sessions"
-    },
-    {
-      "name": "Meal drafts"
     },
     {
       "name": "Daily diary"

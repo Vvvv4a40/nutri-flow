@@ -7,6 +7,7 @@ namespace NutriFlow.Api.Services;
 // The client sends only the id of what was picked, its nutrition comes from the catalog
 public sealed class ManualMealService(
     LocalProductCatalog catalog,
+    MealPreviewBuilder previewBuilder,
     MealSessionStore sessions,
     DailyDiaryStore diary,
     SavedDishStore dishes)
@@ -84,7 +85,7 @@ public sealed class ManualMealService(
         bool repeated = idempotencyKey is { } key && key != Guid.Empty &&
                         await sessions.FindByIdempotencyKeyAsync(key, cancellationToken) is not null;
         MealDraft? draft = repeated ? null : await select();
-        return await new MealWorkflowService(new FixedMealParser(draft), catalog, sessions, diary, dishes)
+        return await new MealSessionService(new FixedMealParser(draft), previewBuilder, sessions, diary, dishes)
             .CreateAsync(messages, mealDate, cancellationToken, idempotencyKey, purpose, requestIdentity);
     }
 

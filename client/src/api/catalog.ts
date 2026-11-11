@@ -96,7 +96,7 @@ export function createManualDish(
 // every catalog answer carries the id; only a saved dish used as an ingredient of a preview has none
 export function productId(product: Product): number {
   if (product.id === null || product.id === undefined) throw new Error("Этот продукт нельзя выбрать. Найдите его в каталоге заново.");
-  return Number(product.id);
+  return product.id;
 }
 
 // a new product changes every search; the calculation on screen is refreshed by its owner

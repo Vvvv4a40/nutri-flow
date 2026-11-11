@@ -23,16 +23,16 @@ export async function setDailyGoal(date: string, goal: Nutrition): Promise<void>
 
 export async function updateEntryWeight(entry: MealEntry, weightInGrams: number, estimated: boolean): Promise<void> {
   await apiRequest("put", "/api/meal-entries/{id}", {
-    path: { id: Number(entry.id) },
-    ifMatch: Number(entry.revision),
+    path: { id: entry.id },
+    ifMatch: entry.revision,
     body: { weightInGrams, weightQuality: estimated ? "Estimated" : "Exact" },
   });
 }
 
 export async function deleteEntry(entry: MealEntry): Promise<void> {
   await apiRequest("delete", "/api/meal-entries/{id}", {
-    path: { id: Number(entry.id) },
-    ifMatch: Number(entry.revision),
+    path: { id: entry.id },
+    ifMatch: entry.revision,
   });
 }
 

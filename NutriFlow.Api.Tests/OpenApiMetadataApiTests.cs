@@ -87,7 +87,6 @@ public sealed class OpenApiMetadataApiTests
     [InlineData("/api/products/manual")]
     [InlineData("/api/products/from-label")]
     [InlineData("/api/products/aliases")]
-    [InlineData("/api/meal-drafts/parse")]
     public async Task JsonOnlyRequest_DescribesItsActualUnsupportedMediaTypeProblem(string path)
     {
         await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false, environment: "Production");
@@ -152,10 +151,7 @@ public sealed class OpenApiMetadataApiTests
             ("DishPreviewResponse", ["finalWeightInGrams"], true),
             ("IngredientPreviewResponse", ["weightInGrams", "removedWeightInGrams", "includedWeightInGrams"], true),
             ("PortionPreviewResponse", ["weightInGrams", "fractionOfDish"], true),
-            ("NutritionLabelDraftResponse", ["calories", "proteinGrams", "fatGrams", "carbohydratesGrams"], true),
-            ("DishDraftResponse", ["finalWeightInGrams"], true),
-            ("IngredientDraftResponse", ["weightInGrams", "removedWeightInGrams", "includedWeightInGrams"], true),
-            ("PortionDraftResponse", ["weightInGrams", "fractionOfDish"], true)
+            ("NutritionLabelDraftResponse", ["calories", "proteinGrams", "fatGrams", "carbohydratesGrams"], true)
         ];
 
         foreach ((string schemaName, string[] properties, bool nullable) in responseFields)
@@ -171,7 +167,7 @@ public sealed class OpenApiMetadataApiTests
     }
 
     [Fact]
-    public async Task RequestDecimals_PreserveNumericStringCompatibilityAndNullableWeights()
+    public async Task RequestDecimals_AreNumbersOnlyAndWeightsStayNullable()
     {
         await using TestApiFactory factory = new(applyMigrations: false, seedDemoData: false);
         using HttpClient client = factory.CreateClient();
@@ -182,32 +178,29 @@ public sealed class OpenApiMetadataApiTests
             foreach (string property in new[] { "calories", "proteinGrams", "fatGrams", "carbohydratesGrams" })
             {
                 JsonElement schema = GetSchema(document, requestName).GetProperty("properties").GetProperty(property);
-                AssertTypes(schema, ["number", "string"]);
+                AssertTypes(schema, ["number"]);
                 Assert.Equal("decimal", schema.GetProperty("format").GetString());
-                Assert.False(string.IsNullOrWhiteSpace(schema.GetProperty("pattern").GetString()));
+                Assert.False(schema.TryGetProperty("pattern", out _));
             }
         }
         JsonElement weight = GetSchema(document, "UpdateMealEntryRequest").GetProperty("properties").GetProperty("weightInGrams");
-        AssertTypes(weight, ["null", "number", "string"]);
+        AssertTypes(weight, ["null", "number"]);
         Assert.Equal("decimal", weight.GetProperty("format").GetString());
-        Assert.False(string.IsNullOrWhiteSpace(weight.GetProperty("pattern").GetString()));
+        Assert.False(weight.TryGetProperty("pattern", out _));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task NumericAndNumericStringRequests_StillReturnJsonNumbers(bool useStrings)
+    [Fact]
+    public async Task NumericRequests_ReturnJsonNumbers()
     {
         await using TestApiFactory factory = new(seedDemoData: false);
         using HttpClient client = factory.CreateClient();
-        object Encode(decimal value) => useStrings ? value.ToString(CultureInfo.InvariantCulture) : value;
         string values = JsonSerializer.Serialize(new
         {
             name = "Decimal contract product",
-            calories = Encode(121.25m),
-            proteinGrams = Encode(17.125m),
-            fatGrams = Encode(5.5m),
-            carbohydratesGrams = Encode(3.75m),
+            calories = 121.25m,
+            proteinGrams = 17.125m,
+            fatGrams = 5.5m,
+            carbohydratesGrams = 3.75m,
             isEstimated = false
         });
         using StringContent productBody = new(values, Encoding.UTF8, "application/json");
@@ -218,16 +211,41 @@ public sealed class OpenApiMetadataApiTests
 
         string goalValues = JsonSerializer.Serialize(new
         {
-            calories = Encode(121.25m),
-            proteinGrams = Encode(17.125m),
-            fatGrams = Encode(5.5m),
-            carbohydratesGrams = Encode(3.75m)
+            calories = 121.25m,
+            proteinGrams = 17.125m,
+            fatGrams = 5.5m,
+            carbohydratesGrams = 3.75m
         });
         using StringContent goalBody = new(goalValues, Encoding.UTF8, "application/json");
         using HttpResponseMessage goal = await client.PutAsync("/api/daily-goals/2026-10-06", goalBody);
         await ApiTestAssertions.AssertStatusAsync(factory, goal, HttpStatusCode.OK);
         using JsonDocument goalDocument = JsonDocument.Parse(await goal.Content.ReadAsStringAsync());
         AssertNutritionNumbers(goalDocument.RootElement.GetProperty("goal"));
+    }
+
+    [Theory]
+    [InlineData("/api/products/manual", "POST")]
+    [InlineData("/api/daily-goals/2026-10-06", "PUT")]
+    public async Task NumericStringRequests_AreRejectedAsBadRequests(string path, string method)
+    {
+        await using TestApiFactory factory = new(seedDemoData: false);
+        using HttpClient client = factory.CreateClient();
+        string values = JsonSerializer.Serialize(new
+        {
+            name = "Decimal contract product",
+            calories = "121.25",
+            proteinGrams = 17.125m,
+            fatGrams = 5.5m,
+            carbohydratesGrams = 3.75m,
+            isEstimated = false
+        });
+        using HttpRequestMessage request = new(new HttpMethod(method), path)
+        {
+            Content = new StringContent(values, Encoding.UTF8, "application/json")
+        };
+        using HttpResponseMessage response = await client.SendAsync(request);
+
+        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.BadRequest);
     }
 
     private static void AssertNutritionNumbers(JsonElement nutrition)

@@ -7,7 +7,7 @@ using NutriFlow.Domain;
 
 namespace NutriFlow.Api.Tests;
 
-public sealed class MobileApiContractTests
+public sealed class ApiContractTests
 {
     private static readonly DateOnly MealDate = new(2026, 9, 28);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
