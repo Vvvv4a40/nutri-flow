@@ -106,7 +106,10 @@ internal static class AccountsSetup
         });
 
         services.Configure<RouteOptions>(options =>
-            options.SetParameterPolicy<ClientRouteConstraint>(ClientRouteConstraint.Name));
+        {
+            options.SetParameterPolicy<ClientRouteConstraint>(ClientRouteConstraint.Name);
+            options.SetParameterPolicy<ClientFileConstraint>(ClientFileConstraint.Name);
+        });
         services.AddHttpContextAccessor();
         services.AddScoped<CurrentUser>();
         services.AddScoped<InviteStore>();

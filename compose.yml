@@ -1,0 +1,125 @@
+# The server: docker compose up -d --build
+# Settings come from the .env file next to this one (see .env.example); it never goes to git.
+name: nutriflow
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    # the only service that is reachable from outside: certificates, https and compression
+    image: caddy:2.11.9
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # certificates: without this volume they are requested again after every re-creation
+      - caddy_data:/data
+    networks:
+      edge:
+        # a fixed address: the API trusts X-Forwarded-* headers only from it
+        ipv4_address: 172.29.250.2
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *logging
+
+  api:
+    build: .
+    image: nutriflow:${NUTRIFLOW_TAG:-local}
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__NutriFlow: Host=postgres;Port=5432;Database=nutriflow;Username=nutriflow;Password=${DB_PASSWORD:?set DB_PASSWORD in .env}
+      App__PublicUrl: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      Admin__Emails__0: ${ADMIN_EMAIL:?set ADMIN_EMAIL in .env}
+      ForwardedHeaders__KnownNetworks__0: 172.29.250.2/32
+      Ai__Provider: ${AI_PROVIDER:?set AI_PROVIDER in .env}
+      Ai__Groq__ApiKey: ${GROQ_API_KEY:-}
+      Email__From: ${EMAIL_FROM:?set EMAIL_FROM in .env}
+      Email__Smtp__Host: ${SMTP_HOST:?set SMTP_HOST in .env}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__Security: ${SMTP_SECURITY:-StartTls}
+      Email__Smtp__UserName: ${SMTP_USER:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
+    volumes:
+      - label-photos:/data/label-photos
+      - dp-keys:/data/dp-keys
+    # the image has no curl, so the check opens the port with bash and reads the status line
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == *" 200 "* ]]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      # migrations run at start
+      start_period: 60s
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - edge
+      - data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+  postgres:
+    # the same tag as in compose.dev.yml, which the tests read; the Debian image has the locale pg_trgm needs
+    image: postgres:18.6-trixie
+    restart: unless-stopped
+    environment:
+      # the administrator stays inside this container; the API gets the plain role created by init-app-role.sh
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.utf8
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      # over TCP: while the first start runs, a temporary server answers only on the socket and the API could not connect yet
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U nutriflow -d nutriflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - data
+    logging: *logging
+
+networks:
+  # reaches the outside world: Caddy for visitors, the API for Groq and email
+  edge:
+    ipam:
+      config:
+        - subnet: 172.29.250.0/24
+          # automatic addresses come from the upper half, so the API can never take the fixed one of Caddy
+          ip_range: 172.29.250.128/25
+  # only the API and the database; no way in or out
+  data:
+    internal: true
+
+volumes:
+  pgdata:
+  caddy_data:
+  label-photos:
+  dp-keys:

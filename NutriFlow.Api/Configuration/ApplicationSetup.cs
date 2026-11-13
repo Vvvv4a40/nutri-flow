@@ -8,6 +8,21 @@ namespace NutriFlow.Api.Configuration;
 
 internal static class ApplicationSetup
 {
+    // the client talks only to this origin; wasm-unsafe-eval lets zxing-wasm compile the barcode reader,
+    // blob: covers the camera and microphone previews, and the worker script comes from the same origin
+    internal const string ContentSecurityPolicy =
+        "default-src 'self'; " +
+        "script-src 'self' 'wasm-unsafe-eval'; " +
+        "worker-src 'self'; " +
+        "style-src 'self'; " +
+        "img-src 'self' data: blob:; " +
+        "media-src 'self' blob:; " +
+        "connect-src 'self'; " +
+        "object-src 'none'; " +
+        "frame-ancestors 'none'; " +
+        "base-uri 'self'; " +
+        "form-action 'self'";
+
     public static async Task ConfigureNutriFlowAsync(
         this WebApplication app,
         string aiProvider,
@@ -71,16 +86,7 @@ internal static class ApplicationSetup
                                         context.Request.Path.StartsWithSegments("/swagger");
             if (!isDevelopmentSwagger)
             {
-                context.Response.Headers["Content-Security-Policy"] =
-                    "default-src 'self'; " +
-                    "script-src 'self'; " +
-                    "style-src 'self' 'unsafe-inline'; " +
-                    "img-src 'self' data: blob:; " +
-                    "connect-src 'self'; " +
-                    "object-src 'none'; " +
-                    "frame-ancestors 'none'; " +
-                    "base-uri 'self'; " +
-                    "form-action 'self'";
+                context.Response.Headers["Content-Security-Policy"] = ContentSecurityPolicy;
             }
 
             await next(context);
@@ -132,8 +138,14 @@ internal static class ApplicationSetup
             AppContext.BaseDirectory,
             $"{typeof(ApplicationSetup).Assembly.GetName().Name}.staticwebassets.endpoints.json");
         app.MapStaticAssets(manifest).Add(endpoint => endpoint.Metadata.Add(new AllowAnonymousAttribute()));
-        // a stale installed app asks for files of its old version: it needs a 404, not a 401 or the page
-        app.MapFallback("/assets/{**rest}", () => Results.NotFound()).AllowAnonymous();
+        // a stale installed app asks for files of its old version: it needs a 404, not a 401 or the page.
+        // without a route of its own a missing file would meet the fallback policy and get a 401
+        // limited to GET and HEAD: a catch-all for every method would take the place of the 405 that routing gives
+        // a known path called with another method
+        app.MapFallback($"{{*path:{ClientFileConstraint.Name}}}", () => Results.NotFound())
+            .WithMetadata(new HttpMethodMetadata(["GET", "HEAD"]))
+            .ExcludeFromDescription()
+            .AllowAnonymous();
         app.MapFallbackToFile(
                 $"{{*path:nonfile:{ClientRouteConstraint.Name}}}",
                 "index.html",

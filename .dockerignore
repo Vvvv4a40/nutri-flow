@@ -26,3 +26,5 @@ NutriFlow.Api.Tests/
 docs/
 *.md
 NutriFlow.sln
+**/node_modules/
+client/dist/

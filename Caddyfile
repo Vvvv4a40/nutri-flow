@@ -1,0 +1,18 @@
+{
+	# HTTP/3 needs the UDP port, which the server does not open
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$SITE_ADDRESS} {
+	# the API already sends its static files compressed; Caddy compresses the rest (JSON, index.html)
+	encode zstd gzip
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	# Caddy replaces any X-Forwarded-* a visitor sends with its own; the API trusts them only from this address
+	reverse_proxy api:8080 {
+		header_down -Server
+	}
+}

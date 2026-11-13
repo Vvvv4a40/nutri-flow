@@ -27,7 +27,7 @@ public sealed class EndpointSecurityTests
         "* /health/live",
         "* /health/ready",
         "GET /openapi/{documentName}.json",
-        "* /assets/{**rest}",
+        "GET,HEAD {*path:clientfile}",
         "GET,HEAD {*path:nonfile:clientroute}"
     ];
 
