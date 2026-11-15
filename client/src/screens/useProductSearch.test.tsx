@@ -20,10 +20,14 @@ function product(name: string, id: number) {
     sourceName: "Ручной ввод пользователя",
     sourceReference: null,
     barcode: null,
+    isPersonalVersion: false,
+    addedByOtherUser: false,
+    isHidden: false,
   };
 }
 
-// the catalog of the test answers by the start of the name, the way the server matches the words of a query
+// the catalog of the test answers by the start of the name, the way the server matches the words of a query;
+// without a query the server lists the user's own products, here all of them as added ones
 function stubCatalog() {
   const requests: string[] = [];
   vi.stubGlobal(
@@ -33,7 +37,8 @@ function stubCatalog() {
       const query = url.searchParams.get("q") ?? "";
       requests.push(query);
       const found = catalog.filter(name => name.toLocaleLowerCase("ru-RU").startsWith(query.toLocaleLowerCase("ru-RU")));
-      return Promise.resolve(Response.json(found.map((name, index) => product(name, index + 1))));
+      const products = found.map((name, index) => product(name, index + 1));
+      return Promise.resolve(Response.json(url.pathname.endsWith("/mine") ? { recent: [], added: products } : products));
     }),
   );
   return requests;

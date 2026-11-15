@@ -69,6 +69,9 @@ class FakeMeals implements MealApi {
       return this.save({ ...stored, dishes: stored.dishes.filter((_, at) => at !== index), previewToken: "removed" });
     });
 
+  chooseProduct = (current: MealSession, index: number, productId: number) =>
+    this.respond(`choose ${String(index)} ${String(productId)}`, null, () => this.save({ ...this.require(current.id), previewToken: "chosen" }));
+
   estimateMissing = (id: string) => this.respond("estimate", null, () => this.require(id));
 
   confirm = (current: MealSession) =>
@@ -335,6 +338,29 @@ describe("CaptureState", () => {
     await expect(failure).rejects.toBeInstanceOf(CalculationChanged);
     await expect(failure).rejects.toThrow("Расчёт уже изменился.");
     expect(capture.session?.previewToken).toBe("other device");
+  });
+
+  test("another product of the same name comes back as the new calculation", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+
+    await capture.chooseProduct(1, 42);
+
+    expect(meals.calls).toEqual(["create гречка", "choose 1 42"]);
+    expect(capture.session?.previewToken).toBe("chosen");
+  });
+
+  test("a product no longer among the variants reloads the calculation", async () => {
+    const { capture, meals } = await start();
+    capture.setText("гречка");
+    await capture.submit();
+    meals.failure = problem(404, "product_not_found");
+
+    const failure = capture.chooseProduct(0, 7);
+
+    await expect(failure).rejects.toBeInstanceOf(CalculationChanged);
+    await expect(failure).rejects.toThrow("Этого продукта уже нет среди вариантов. Расчёт обновлён.");
   });
 
   test("a weight and a removed line come back as the new calculation", async () => {

@@ -148,10 +148,18 @@ public sealed class AccountIsolationApiTests
 
     private static async Task<OwnerData> CreateOwnerDataAsync(TestApiFactory factory, HttpClient client, Guid? userId = null)
     {
-        using HttpResponseMessage product = await client.PostAsJsonAsync("/api/products/manual",
-            new CreateManualProductRequest($"Личный продукт {Guid.NewGuid():N}", 120m, 10m, 5m, 8m, false));
-        Assert.Equal(HttpStatusCode.Created, product.StatusCode);
-        int productId = (await product.Content.ReadFromJsonAsync<ProductResponse>())!.Id!.Value;
+        // what a user adds is shared; the private part of the catalog is a personal version: the same barcode with
+        // other numbers than the shared record has
+        string barcode = userId is null ? "46012345" : "46054321";
+        using HttpResponseMessage shared = await client.PostAsJsonAsync("/api/products",
+            new CreateManualProductRequest($"Общий продукт {Guid.NewGuid():N}", 120m, 10m, 5m, 8m, false, barcode));
+        Assert.Equal(HttpStatusCode.OK, shared.StatusCode);
+        using HttpResponseMessage product = await client.PostAsJsonAsync("/api/products",
+            new CreateManualProductRequest($"Личный продукт {Guid.NewGuid():N}", 180m, 10m, 5m, 8m, false, barcode));
+        Assert.Equal(HttpStatusCode.OK, product.StatusCode);
+        ProductResponse personal = (await product.Content.ReadFromJsonAsync<ProductResponse>())!;
+        Assert.True(personal.IsPersonalVersion);
+        int productId = personal.Id!.Value;
 
         (await client.PutAsJsonAsync($"/api/daily-goals/{MealDate:yyyy-MM-dd}",
             new { calories = 2000m, proteinGrams = 100m, fatGrams = 70m, carbohydratesGrams = 250m })).EnsureSuccessStatusCode();

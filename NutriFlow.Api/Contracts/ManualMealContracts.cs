@@ -35,3 +35,5 @@ public sealed record CreateSavedDishMealRequest(
     DataQuality WeightQuality = DataQuality.Exact);
 
 public sealed record SetDishWeightRequest(decimal? WeightInGrams);
+
+public sealed record ChooseProductRequest(int? ProductId);

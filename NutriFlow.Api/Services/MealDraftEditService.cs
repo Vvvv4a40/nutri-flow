@@ -10,7 +10,7 @@ namespace NutriFlow.Api.Services;
 public sealed class MealDraftEditService(
     MealSessionService sessionService,
     MealSessionStore sessions,
-    LocalProductCatalog catalog,
+    ProductCatalog catalog,
     SavedDishStore dishes,
     INutritionEstimator estimator)
 {
@@ -49,6 +49,34 @@ public sealed class MealDraftEditService(
             draft => DraftEdits.Remove(draft, dishIndex),
             draft => DraftEdits.DescribeRemoval(draft, dishIndex),
             cancellationToken, previewToken);
+    }
+
+    // the line keeps its text; the chosen record goes first among its namesakes for this user, here and later
+    public async Task<MealSessionResponse?> ChooseProductAsync(
+        Guid sessionId, string previewToken, int dishIndex, int productId, CancellationToken cancellationToken = default)
+    {
+        StoredMealSession? session = await sessions.FindAsync(sessionId, cancellationToken);
+        if (session is null)
+        {
+            return null;
+        }
+
+        RequireDish(session, previewToken, dishIndex);
+        bool namesake = false;
+        foreach (IngredientDraft ingredient in session.Draft.Dishes[dishIndex].Ingredients)
+        {
+            IReadOnlyList<StoredProduct> products =
+                await catalog.FindStoredByNameAsync(ingredient.ProductName, cancellationToken);
+            namesake |= products.Any(product => product.Id == productId);
+        }
+
+        if (!namesake || !await catalog.SelectAsync(productId, cancellationToken))
+        {
+            throw new MealDraftEditException("product_not_found",
+                "Этого продукта нет среди вариантов строки. Обновите расчёт.");
+        }
+
+        return await sessionService.FindAsync(sessionId, cancellationToken);
     }
 
     public async Task<MealSessionResponse?> EstimateMissingAsync(

@@ -409,7 +409,7 @@ public sealed class SavedDishWorkflowApiTests
         await ConfirmAsync(client, await CreateSessionAsync(client, DishMessages));
         await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
-            LocalProductCatalog catalog = scope.ServiceProvider.GetRequiredService<LocalProductCatalog>();
+            ProductCatalog catalog = scope.ServiceProvider.GetRequiredService<ProductCatalog>();
             await catalog.AddAsync(new Product(
                 "Демо-блюдо", new NutritionValues(999m, 1m, 2m, 3m),
                 new NutritionSource(NutritionSourceKind.ManualInput, DataQuality.Exact, "Manual input")));
@@ -439,8 +439,8 @@ public sealed class SavedDishWorkflowApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await TestUsers.AddAsync(database, foreignOwner);
-            await AddTestProductAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
-            await AddTestProductAsync(new LocalProductCatalog(database, foreignOwner));
+            await AddTestProductAsync(scope.ServiceProvider.GetRequiredService<ProductCatalog>());
+            await AddTestProductAsync(new ProductCatalog(database, foreignOwner));
         }
 
         SavedDishResponse local = (await ConfirmAsync(
@@ -448,8 +448,8 @@ public sealed class SavedDishWorkflowApiTests
         await using var foreignFactory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll<LocalProductCatalog>();
-                services.AddScoped(serviceProvider => new LocalProductCatalog(
+                services.RemoveAll<ProductCatalog>();
+                services.AddScoped(serviceProvider => new ProductCatalog(
                     serviceProvider.GetRequiredService<NutriFlowDbContext>(), foreignOwner));
                 services.RemoveAll<MealSessionStore>();
                 services.AddScoped(serviceProvider => new MealSessionStore(
@@ -583,7 +583,7 @@ public sealed class SavedDishWorkflowApiTests
         Assert.Equal(carbohydrates, nutrition.CarbohydratesGrams);
     }
 
-    private static Task<bool> AddTestProductAsync(LocalProductCatalog catalog)
+    private static Task<StoredProduct> AddTestProductAsync(ProductCatalog catalog)
     {
         return catalog.AddAsync(new Product(
             "Демо-продукт A", new NutritionValues(100m, 10m, 4m, 6m),

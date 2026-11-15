@@ -44,6 +44,15 @@ export function removeDish(session: MealSession, index: number): Promise<MealSes
   });
 }
 
+// another catalog product of the same name for an ingredient of the line; the server keeps the choice for later meals
+export function chooseProduct(session: MealSession, index: number, productId: number): Promise<MealSession> {
+  return apiRequest("put", "/api/meal-sessions/{id}/dishes/{index}/product", {
+    path: { id: session.id, index },
+    ifMatch: session.previewToken,
+    body: { productId },
+  });
+}
+
 export function estimateMissing(id: string): Promise<MealSession> {
   return apiRequest("post", "/api/meal-sessions/{id}/estimate-missing", { path: { id } });
 }

@@ -69,7 +69,9 @@ public sealed record IngredientPreviewResponse(
     string RemovedWeightQuality,
     decimal? IncludedWeightInGrams,
     ProductResponse? ResolvedProduct,
-    NutritionResponse? Nutrition);
+    NutritionResponse? Nutrition,
+    // other catalog products under the same name; the line menu offers "choose another product" when there are any
+    int AlternativeCount = 0);
 
 public sealed record PortionPreviewResponse(
     decimal? WeightInGrams,

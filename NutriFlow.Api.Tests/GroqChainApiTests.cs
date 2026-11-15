@@ -140,9 +140,9 @@ public sealed class GroqChainApiTests
 
     private static async Task AddProductAsync(GroqApiFixture fixture, string name)
     {
-        using HttpResponseMessage response = await fixture.Client.PostAsJsonAsync("/api/products/manual",
+        using HttpResponseMessage response = await fixture.Client.PostAsJsonAsync("/api/products",
             new CreateManualProductRequest(name, 110m, 4m, 1m, 21m, false));
-        await ApiTestAssertions.AssertStatusAsync(fixture.Factory, response, HttpStatusCode.Created);
+        await ApiTestAssertions.AssertStatusAsync(fixture.Factory, response, HttpStatusCode.OK);
         Assert.True(Assert.IsType<int>((await ReadAsync<ProductResponse>(response)).Id) > 0);
     }
 

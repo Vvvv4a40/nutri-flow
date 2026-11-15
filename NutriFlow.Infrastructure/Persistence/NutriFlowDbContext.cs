@@ -15,6 +15,9 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
 
     internal DbSet<ProductRecord> Products => Set<ProductRecord>();
     internal DbSet<ProductAliasRecord> ProductAliases => Set<ProductAliasRecord>();
+    internal DbSet<UserProductRecord> UserProducts => Set<UserProductRecord>();
+    internal DbSet<ProductReportRecord> ProductReports => Set<ProductReportRecord>();
+    internal DbSet<ProductDisagreementRecord> ProductDisagreements => Set<ProductDisagreementRecord>();
     internal DbSet<MealSessionRecord> MealSessions => Set<MealSessionRecord>();
     internal DbSet<MealEntryRecord> MealEntries => Set<MealEntryRecord>();
     internal DbSet<MealEntryAdjustmentRecord> MealEntryAdjustments => Set<MealEntryAdjustmentRecord>();
@@ -77,6 +80,9 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // trigram index for similar names: the search and the duplicate check ask for names like the typed one
+        modelBuilder.HasPostgresExtension("pg_trgm");
+
         modelBuilder.Entity<ProductRecord>(entity =>
         {
             entity.ToTable("Products");
@@ -85,32 +91,102 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
                 .WithMany()
                 .HasForeignKey(product => product.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(product => product.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
 
             entity.Property(product => product.Name)
                 .HasMaxLength(200)
                 .IsRequired();
-            entity.Property(product => product.NormalizedName)
+            entity.Property(product => product.NameKey)
                 .HasMaxLength(200)
                 .IsRequired();
-            entity.HasIndex(product => new { product.UserId, product.NormalizedName });
+            entity.HasIndex(product => new { product.UserId, product.NameKey });
+            entity.HasIndex(product => product.NameKey, "IX_Products_NameKey_Trigrams")
+                .HasMethod("gin")
+                .HasOperators("gin_trgm_ops");
+            // names that start with the query, in byte order: LIKE 'молоко%' with ORDER BY stops after a page
+            entity.HasIndex(product => product.NameKey, "IX_Products_NameKey_Prefix")
+                .UseCollation("C");
             entity.Property(product => product.Barcode)
                 .HasMaxLength(14);
+            // a deleted record gives its barcode back, otherwise nobody could enter that product again
             entity.HasIndex(product => product.Barcode)
                 .IsUnique()
-                .HasFilter("\"UserId\" IS NULL AND \"Barcode\" IS NOT NULL");
+                .HasFilter("\"UserId\" IS NULL AND \"Barcode\" IS NOT NULL AND \"Status\" <> 3");
             entity.HasIndex(product => new { product.UserId, product.Barcode })
                 .IsUnique()
                 .HasFilter("\"UserId\" IS NOT NULL AND \"Barcode\" IS NOT NULL");
+            // one active estimate per name: two users asking about the same food at once keep one of them
+            entity.HasIndex(product => product.NameKey, "IX_Products_ActiveEstimate")
+                .IsUnique()
+                .HasFilter("\"UserId\" IS NULL AND \"Status\" = 0 AND \"SourceReference\" = 'ai-estimate'");
+            entity.HasIndex(product => product.CreatedByUserId);
 
             entity.Property(product => product.SourceKind)
                 .HasConversion<int>();
             entity.Property(product => product.SourceQuality)
+                .HasConversion<int>();
+            entity.Property(product => product.SubmittedQuality)
+                .HasConversion<int>();
+            entity.Property(product => product.Status)
                 .HasConversion<int>();
             entity.Property(product => product.SourceName)
                 .HasMaxLength(200)
                 .IsRequired();
             entity.Property(product => product.SourceReference)
                 .HasMaxLength(2048);
+        });
+
+        modelBuilder.Entity<UserProductRecord>(entity =>
+        {
+            entity.ToTable("UserProducts");
+            entity.HasKey(link => new { link.UserId, link.ProductId });
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(link => link.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(link => link.Product)
+                .WithMany(product => product.Users)
+                .HasForeignKey(link => link.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(link => link.ProductId);
+        });
+
+        modelBuilder.Entity<ProductReportRecord>(entity =>
+        {
+            entity.ToTable("ProductReports");
+            entity.HasKey(report => report.Id);
+            entity.HasOne<ProductRecord>()
+                .WithMany()
+                .HasForeignKey(report => report.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(report => report.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(report => report.Reason).HasConversion<int>();
+            entity.HasIndex(report => new { report.ProductId, report.UserId }).IsUnique();
+            entity.HasIndex(report => new { report.UserId, report.CreatedAtUtc });
+        });
+
+        modelBuilder.Entity<ProductDisagreementRecord>(entity =>
+        {
+            entity.ToTable("ProductDisagreements");
+            entity.HasKey(disagreement => disagreement.Id);
+            entity.HasOne<ProductRecord>()
+                .WithMany()
+                .HasForeignKey(disagreement => disagreement.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(disagreement => disagreement.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.Property(disagreement => disagreement.Name)
+                .HasMaxLength(200)
+                .IsRequired();
+            entity.HasIndex(disagreement => disagreement.ProductId);
         });
 
         modelBuilder.Entity<ProductAliasRecord>(entity =>
@@ -124,15 +200,15 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
             entity.Property(alias => alias.Name)
                 .HasMaxLength(200)
                 .IsRequired();
-            entity.Property(alias => alias.NormalizedName)
+            entity.Property(alias => alias.NameKey)
                 .HasMaxLength(200)
                 .IsRequired();
-            entity.HasIndex(alias => new { alias.UserId, alias.NormalizedName });
+            entity.HasIndex(alias => new { alias.UserId, alias.NameKey });
             entity.HasIndex(alias => new
             {
                 alias.UserId,
                 alias.ProductId,
-                alias.NormalizedName
+                alias.NameKey
             }).IsUnique();
             entity.HasOne(alias => alias.Product)
                 .WithMany(product => product.Aliases)

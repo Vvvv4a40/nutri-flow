@@ -6,6 +6,6 @@ internal sealed class ProductAliasRecord
     public Guid UserId { get; set; }
     public int ProductId { get; set; }
     public string Name { get; set; } = string.Empty;
-    public string NormalizedName { get; set; } = string.Empty;
+    public string NameKey { get; set; } = string.Empty;
     public ProductRecord Product { get; set; } = null!;
 }

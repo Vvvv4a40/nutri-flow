@@ -3,7 +3,7 @@ using NutriFlow.Domain;
 namespace NutriFlow.Infrastructure.Ai;
 
 // the model gets the names of known products, so the same food finds the same product; which names depends on the text
-public sealed class CatalogAwareMealParser(GroqTextChain chain, LocalProductCatalog catalog) : IMealParser
+public sealed class CatalogAwareMealParser(GroqTextChain chain, ProductCatalog catalog) : IMealParser
 {
     public async Task<MealDraft> ParseAsync(CaptureSession session, CancellationToken cancellationToken = default)
     {

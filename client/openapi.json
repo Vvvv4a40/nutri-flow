@@ -1037,6 +1037,130 @@
         }
       }
     },
+    "/api/meal-sessions/{id}/dishes/{index}/product": {
+      "put": {
+        "tags": [
+          "Meal sessions"
+        ],
+        "summary": "Takes another catalog product of the same name for a line; the choice is kept for later meals.",
+        "operationId": "ChooseMealSessionProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChooseProductRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/meal-sessions/{id}/estimate-missing": {
       "post": {
         "tags": [
@@ -1451,13 +1575,13 @@
         }
       }
     },
-    "/api/products/manual": {
+    "/api/products": {
       "post": {
         "tags": [
           "Products"
         ],
-        "summary": "Stores manually entered nutrition values in the local catalog.",
-        "operationId": "CreateManualProduct",
+        "summary": "Adds typed nutrition to the shared catalog; a product that is already there is merged silently.",
+        "operationId": "CreateProduct",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1475,8 +1599,8 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -1495,8 +1619,8 @@
               }
             }
           },
-          "409": {
-            "description": "Conflict",
+          "415": {
+            "description": "Unsupported Media Type",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1504,13 +1628,59 @@
                 }
               }
             }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Searches the shared catalog by q, or lists every product the user may mean by an exact name.",
+        "operationId": "FindProducts",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           },
-          "415": {
-            "description": "Unsupported Media Type",
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProductResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }
@@ -1523,7 +1693,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Stores reviewed per-100-gram values from a saved label photo.",
+        "summary": "Adds reviewed per-100-gram values from a saved label photo to the shared catalog.",
         "operationId": "CreateLabelProduct",
         "requestBody": {
           "content": {
@@ -1542,8 +1712,8 @@
           }
         },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -1558,16 +1728,6 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1652,50 +1812,64 @@
         }
       }
     },
-    "/api/products": {
+    "/api/products/mine": {
       "get": {
         "tags": [
           "Products"
         ],
-        "summary": "Finds products by an exact name, or searches names and barcodes by q.",
-        "operationId": "FindLocalProducts",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32"
-            }
-          }
-        ],
+        "summary": "Lists the products the user ate recently and the products the user added.",
+        "operationId": "GetMyProducts",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProductResponse"
-                  }
+                  "$ref": "#/components/schemas/MyProductsResponse"
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/products/{id}/reports": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "summary": "Reports a wrong shared product: WrongNutrition, NotFood or Duplicate.",
+        "operationId": "ReportProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ProductReportRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request",
@@ -1703,6 +1877,36 @@
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1715,7 +1919,7 @@
         "tags": [
           "Products"
         ],
-        "summary": "Finds a product locally or retrieves and caches it from Open Food Facts.",
+        "summary": "Finds a product in the catalog or retrieves and shares it from Open Food Facts.",
         "operationId": "FindProductByBarcode",
         "parameters": [
           {
@@ -2761,6 +2965,226 @@
           }
         }
       }
+    },
+    "/api/admin/catalog/review": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Lists reported or hidden products and barcode disagreements nobody has decided on.",
+        "operationId": "ReviewCatalog",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCatalogReviewResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/products": {
+      "get": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Finds shared products in every status by name, barcode or number.",
+        "operationId": "SearchAdminProducts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminProductResponse"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/products/{id}/status": {
+      "put": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Restores (Active), hides (Hidden) or deletes (Deleted) a shared product.",
+        "operationId": "SetProductStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetProductStatusRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/disagreements/{id}/resolve": {
+      "post": {
+        "tags": [
+          "Administration"
+        ],
+        "summary": "Marks a barcode disagreement as seen; the shared product stays as it is.",
+        "operationId": "ResolveDisagreement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2842,6 +3266,148 @@
           }
         }
       },
+      "AdminCatalogReviewResponse": {
+        "required": [
+          "reported",
+          "disagreements"
+        ],
+        "type": "object",
+        "properties": {
+          "reported": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminProductResponse"
+            }
+          },
+          "disagreements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDisagreementResponse"
+            }
+          }
+        }
+      },
+      "AdminDisagreementResponse": {
+        "required": [
+          "id",
+          "product",
+          "submittedName",
+          "submitted",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "product": {
+            "$ref": "#/components/schemas/AdminProductResponse"
+          },
+          "submittedName": {
+            "type": "string"
+          },
+          "submitted": {
+            "$ref": "#/components/schemas/NutritionResponse"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AdminProductResponse": {
+        "required": [
+          "id",
+          "name",
+          "barcode",
+          "calories",
+          "proteinGrams",
+          "fatGrams",
+          "carbohydratesGrams",
+          "sourceKind",
+          "dataQuality",
+          "sourceName",
+          "status",
+          "wrongNutritionReports",
+          "notFoodReports",
+          "duplicateReports",
+          "lastReportAtUtc",
+          "userCount",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "calories": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "proteinGrams": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "fatGrams": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "carbohydratesGrams": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "dataQuality": {
+            "type": "string"
+          },
+          "sourceName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "wrongNutritionReports": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notFoodReports": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "duplicateReports": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastReportAtUtc": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "userCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ApplicationCapabilitiesResponse": {
         "required": [
           "aiProvider",
@@ -2862,6 +3428,21 @@
           },
           "supportsSpeechTranscription": {
             "type": "boolean"
+          }
+        }
+      },
+      "ChooseProductRequest": {
+        "required": [
+          "productId"
+        ],
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3490,6 +4071,11 @@
                 "$ref": "#/components/schemas/NutritionResponse"
               }
             ]
+          },
+          "alternativeCount": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
           }
         }
       },
@@ -3701,6 +4287,27 @@
           }
         }
       },
+      "MyProductsResponse": {
+        "required": [
+          "recent",
+          "added"
+        ],
+        "type": "object",
+        "properties": {
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductResponse"
+            }
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductResponse"
+            }
+          }
+        }
+      },
       "NutritionBasis": {
         "enum": [
           "Unknown",
@@ -3889,6 +4496,20 @@
           }
         }
       },
+      "ProductReportRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ProductResponse": {
         "required": [
           "name",
@@ -3950,6 +4571,18 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "isPersonalVersion": {
+            "type": "boolean",
+            "default": false
+          },
+          "addedByOtherUser": {
+            "type": "boolean",
+            "default": false
+          },
+          "isHidden": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -4114,6 +4747,20 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SetProductStatusRequest": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

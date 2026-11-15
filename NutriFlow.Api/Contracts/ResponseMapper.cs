@@ -18,7 +18,12 @@ internal static class ResponseMapper
 
     public static ProductResponse ToProductResponse(StoredProduct product)
     {
-        return ToProductResponse(product.Product, product.Id);
+        return ToProductResponse(product.Product, product.Id) with
+        {
+            IsPersonalVersion = product.IsPersonalVersion,
+            AddedByOtherUser = product.AddedByOtherUser,
+            IsHidden = product.IsHidden
+        };
     }
 
     public static ProductResponse ToProductResponse(Product product, int? id = null)

@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { productSearchQuery, type Product } from "../api/catalog";
+import { productSearchQuery, type Product, type ProductSections } from "../api/catalog";
 
 export type ProductSearch = {
   // what the field shows
@@ -11,6 +11,8 @@ export type ProductSearch = {
   searchNow: () => Promise<void>;
   // null until the first answer
   results: readonly Product[] | null;
+  // the own products in parts when the results answer an empty query, otherwise null
+  sections: ProductSections | null;
   // the query the shown results answer; it lags behind the field while the next search waits
   resultsQuery: string;
   failed: boolean;
@@ -47,6 +49,7 @@ export function useProductSearch(delay = 250): ProductSearch {
       else setSearched(text);
     },
     results: search.data?.products ?? null,
+    sections: search.data?.sections ?? null,
     resultsQuery: search.data?.query ?? "",
     failed: search.isError,
   };

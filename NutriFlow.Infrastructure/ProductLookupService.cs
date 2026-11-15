@@ -5,11 +5,11 @@ namespace NutriFlow.Infrastructure;
 
 public sealed class ProductLookupService
 {
-    private readonly LocalProductCatalog _localCatalog;
+    private readonly ProductCatalog _localCatalog;
     private readonly IExternalProductProvider _externalProvider;
 
     public ProductLookupService(
-        LocalProductCatalog localCatalog,
+        ProductCatalog localCatalog,
         IExternalProductProvider externalProvider)
     {
         ArgumentNullException.ThrowIfNull(localCatalog);

@@ -232,7 +232,7 @@ public sealed class MealEntryManagementApiTests
         using HttpClient client = await factory.CreateSignedInClientAsync();
         await using (AsyncServiceScope scope = factory.CreateOwnerScope())
         {
-            LocalProductCatalog catalog = scope.ServiceProvider.GetRequiredService<LocalProductCatalog>();
+            ProductCatalog catalog = scope.ServiceProvider.GetRequiredService<ProductCatalog>();
             await catalog.AddAsync(new Product("Точный продукт", new NutritionValues(100m, 10m, 4m, 6m),
                 new NutritionSource(NutritionSourceKind.ManualInput, DataQuality.Exact, "Manual input")));
         }
@@ -322,16 +322,16 @@ public sealed class MealEntryManagementApiTests
         {
             NutriFlowDbContext database = scope.ServiceProvider.GetRequiredService<NutriFlowDbContext>();
             await TestUsers.AddAsync(database, foreignOwner);
-            await AddDemoProductsAsync(scope.ServiceProvider.GetRequiredService<LocalProductCatalog>());
-            await AddDemoProductsAsync(new LocalProductCatalog(database, foreignOwner));
+            await AddDemoProductsAsync(scope.ServiceProvider.GetRequiredService<ProductCatalog>());
+            await AddDemoProductsAsync(new ProductCatalog(database, foreignOwner));
         }
 
         ConfirmedMeal local = await ConfirmDemoAsync(localClient);
         await using var foreignFactory = factory.WithWebHostBuilder(builder =>
             builder.ConfigureServices(services =>
             {
-                services.RemoveAll<LocalProductCatalog>();
-                services.AddScoped(provider => new LocalProductCatalog(
+                services.RemoveAll<ProductCatalog>();
+                services.AddScoped(provider => new ProductCatalog(
                     provider.GetRequiredService<NutriFlowDbContext>(), foreignOwner));
                 services.RemoveAll<MealSessionStore>();
                 services.AddScoped(provider => new MealSessionStore(
@@ -577,7 +577,7 @@ public sealed class MealEntryManagementApiTests
         return JsonSerializer.Serialize(rows);
     }
 
-    private static async Task AddDemoProductsAsync(LocalProductCatalog catalog)
+    private static async Task AddDemoProductsAsync(ProductCatalog catalog)
     {
         NutritionSource source = new(NutritionSourceKind.ManualInput, DataQuality.Exact, "Manual input");
         await catalog.AddAsync(new Product("Демо-продукт A", new NutritionValues(100m, 10m, 4m, 6m), source));

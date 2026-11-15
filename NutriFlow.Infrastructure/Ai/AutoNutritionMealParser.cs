@@ -2,16 +2,17 @@ using NutriFlow.Domain;
 
 namespace NutriFlow.Infrastructure.Ai;
 
-// foods the profile does not know get an estimate right away and stay in its catalog, so the same food gives the same
-// numbers next time. A failed estimate is not a failed description: the food stays in the calculation without nutrition
+// foods the catalog does not know get an estimate right away and stay in the shared catalog, so the same food gives
+// the same numbers next time, for every user. A failed estimate is not a failed description: the food stays in the
+// calculation without nutrition
 public sealed class AutoNutritionMealParser(
     IMealParser inner,
-    LocalProductCatalog catalog,
+    ProductCatalog catalog,
     SavedDishStore dishes,
     INutritionEstimator estimator) : IMealParser
 {
     public const string SourceName = "Оценка AI";
-    public const string SourceReference = "ai-estimate";
+    public const string SourceReference = ProductCatalog.EstimateReference;
 
     public async Task<MealDraft> ParseAsync(CaptureSession session, CancellationToken cancellationToken = default)
     {
@@ -34,7 +35,7 @@ public sealed class AutoNutritionMealParser(
         return draft;
     }
 
-    public static async Task AddEstimatesAsync(LocalProductCatalog catalog, SavedDishStore dishes, INutritionEstimator estimator,
+    public static async Task AddEstimatesAsync(ProductCatalog catalog, SavedDishStore dishes, INutritionEstimator estimator,
         MealDraft draft, CancellationToken cancellationToken)
     {
         List<string> missing = [];
@@ -55,7 +56,7 @@ public sealed class AutoNutritionMealParser(
 
         foreach (NutritionEstimate estimate in await estimator.EstimateAsync(missing, cancellationToken))
         {
-            await catalog.AddAsync(new Product(estimate.Food, estimate.Per100Grams,
+            await catalog.AddEstimateAsync(new Product(estimate.Food, estimate.Per100Grams,
                 new NutritionSource(NutritionSourceKind.ExternalService, DataQuality.Estimated, SourceName, SourceReference)), cancellationToken);
         }
     }

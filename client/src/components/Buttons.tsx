@@ -68,17 +68,26 @@ export function GhostButton({
   text,
   danger = false,
   enabled = true,
+  done = false,
   description,
   onClick,
   testId,
   className,
-}: Pressable & { text: string; danger?: boolean; enabled?: boolean; description?: string | undefined }) {
-  const press = usePress(onClick);
+}: Pressable & {
+  text: string;
+  danger?: boolean;
+  enabled?: boolean;
+  // the action is done and cannot be repeated; unlike disabled the button keeps the focus
+  done?: boolean;
+  description?: string | undefined;
+}) {
+  const press = usePress(done ? undefined : onClick);
   return (
     <button
       type="button"
-      className={cx("nf-button nf-button--ghost", danger && "nf-button--danger", className)}
+      className={cx("nf-button nf-button--ghost", danger && "nf-button--danger", done && "nf-button--done", className)}
       disabled={!enabled}
+      aria-disabled={done ? "true" : undefined}
       aria-label={description}
       data-testid={testId}
       onClick={press}

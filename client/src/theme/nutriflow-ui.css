@@ -177,6 +177,14 @@
     color: var(--danger);
 }
 
+/* an action already done: the same button stays with a muted text and no pressed state */
+.nf-button--ghost.nf-button--done,
+.nf-button--ghost.nf-button--done:active {
+    background: transparent;
+    color: var(--muted);
+    cursor: default;
+}
+
 /* the start of the app gets the taller button of the welcome screen */
 .nf-button--large {
     min-height: 56px;
@@ -243,10 +251,10 @@
     color: var(--accent);
 }
 
+/* options share a row and wrap onto the next one with large system text instead of overflowing the column */
 .nf-segmented {
-    display: grid;
-    grid-auto-columns: 1fr;
-    grid-auto-flow: column;
+    display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     padding: 4px;
     border: 1px solid var(--stroke);
@@ -254,7 +262,10 @@
     background: var(--surface);
 }
 
+/* equal parts while every text fits, a wider one only when its text needs it */
 .nf-segmented__option {
+    flex: 1 1 0;
+    min-width: max-content;
     min-height: var(--touch-target);
     padding: 10px 8px;
     border: 0;
@@ -831,7 +842,8 @@
 @media (prefers-reduced-motion: reduce) {
     .nf-switch,
     .nf-switch::after,
-    .nf-expander__chevron {
+    .nf-expander__chevron,
+    .nf-admin__results {
         transition: none;
     }
 }
@@ -2315,6 +2327,92 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 8px;
+}
+
+/* where a catalog product comes from, under its macros */
+.nf-row__badges {
+    gap: 4px 6px;
+    margin-top: 6px;
+}
+
+/* a secondary text action at the end of a card, its text aligned with the content above */
+.nf-card__aside {
+    align-self: flex-start;
+    margin-inline-start: -12px;
+}
+
+/* administration: one card per product, disagreement or invite */
+.nf-admin-card {
+    gap: 8px;
+}
+
+.nf-admin-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.nf-admin-card__name {
+    flex: 1 1 10rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.nf-admin-card__values {
+    overflow-wrap: anywhere;
+}
+
+.nf-admin-card__compare {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-raised);
+}
+
+.nf-admin-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-inline-start: -12px;
+}
+
+.nf-admin-card__name {
+    margin: 0;
+}
+
+.nf-admin__part {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+}
+
+.nf-admin__part:focus {
+    outline: none;
+}
+
+.nf-admin__results {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    transition: opacity 0.2s;
+}
+
+.nf-admin__results--stale {
+    opacity: 0.55;
+}
+
+.nf-admin-card__code {
+    flex: 1 1 10rem;
+    min-width: 0;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 1.0625rem;
+    font-weight: var(--font-medium);
+    letter-spacing: 0.04em;
+    overflow-wrap: anywhere;
+    user-select: all;
 }
 
 .nf-portion {

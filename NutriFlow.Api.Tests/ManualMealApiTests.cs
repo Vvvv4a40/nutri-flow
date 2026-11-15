@@ -260,7 +260,8 @@ public sealed class ManualMealApiTests
     }
 
     [Fact]
-    public async Task ManualMeal_NewNamesakeRejectsClarificationWithoutChangingMessages()
+    // a hand-picked product is remembered as the user's choice, so a namesake added later does not take its place
+    public async Task ManualMeal_NewNamesakeKeepsTheChosenProductOnClarification()
     {
         StubParser parser = new("Яблоко");
         await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
@@ -272,12 +273,14 @@ public sealed class ManualMealApiTests
         using HttpResponseMessage response = await client.PostAsJsonAsync($"/api/meal-sessions/{before.Id}/messages",
             new { message = "Съел 150 г." });
 
-        await AssertProblemAsync(factory, response, HttpStatusCode.Conflict, "product_selection_ambiguous");
-        MealSessionResponse after = await GetSessionAsync(factory, client, before.Id);
-        Assert.Equal(before.Messages, after.Messages);
-        Assert.Equal(before.PreviewToken, after.PreviewToken);
-        Assert.Equal(50m, Assert.Single(after.Dishes).TotalNutrition!.Calories);
-        Assert.Equal(0, parser.CallCount);
+        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
+        MealSessionResponse after = await ReadAsync<MealSessionResponse>(response);
+        DishPreviewResponse dish = Assert.Single(after.Dishes);
+        Assert.Equal(75m, dish.TotalNutrition!.Calories);
+        IngredientPreviewResponse ingredient = Assert.Single(dish.Ingredients);
+        Assert.Equal(productId, ingredient.ResolvedProduct!.Id);
+        Assert.Equal(1, ingredient.AlternativeCount);
+        Assert.Equal(1, parser.CallCount);
     }
 
     [Fact]
@@ -328,9 +331,9 @@ public sealed class ManualMealApiTests
 
     private static async Task<int> AddProductAsync(TestApiFactory factory, HttpClient client, string name, decimal calories = 100m)
     {
-        using HttpResponseMessage response = await client.PostAsJsonAsync("/api/products/manual",
+        using HttpResponseMessage response = await client.PostAsJsonAsync("/api/products",
             new CreateManualProductRequest(name, calories, 10.25m, 4.125m, 20.5m, false));
-        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.Created);
+        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
         return Assert.IsType<int>((await ReadAsync<ProductResponse>(response)).Id);
     }
 

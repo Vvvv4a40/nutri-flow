@@ -30,7 +30,7 @@ public static class DemoCatalogSeeder
 
         foreach (Product product in products)
         {
-            await LocalProductCatalog.AddSharedCatalogProductAsync(dbContext, product, cancellationToken);
+            await ProductCatalog.AddSharedCatalogProductAsync(dbContext, product, cancellationToken);
         }
     }
 }

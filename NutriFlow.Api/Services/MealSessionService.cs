@@ -474,6 +474,11 @@ public sealed class MealSessionService
                 id, previewToken, evaluation.Entries, cancellationToken);
         }
 
+        if (result == MealSessionConfirmationResult.Confirmed)
+        {
+            await _previewBuilder.MarkUsedAsync(evaluation.Document, cancellationToken);
+        }
+
         StoredMealSession latestSession = await _sessionStore.FindAsync(id, cancellationToken)
             ?? throw new InvalidDataException("The confirmed meal session could not be loaded.");
         MealConfirmationOutcomeKind kind = result switch

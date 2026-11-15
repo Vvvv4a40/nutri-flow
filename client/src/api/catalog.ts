@@ -6,6 +6,7 @@ import type { components } from "./schema";
 export type Product = components["schemas"]["ProductResponse"];
 export type SavedDish = components["schemas"]["SavedDishResponse"];
 export type SavedDishDetail = components["schemas"]["SavedDishDetailResponse"];
+export type MyProducts = components["schemas"]["MyProductsResponse"];
 export type DataQuality = components["schemas"]["DataQuality"];
 
 // what the user types for a new product; the server keeps its own source and quality from the estimate switch
@@ -30,15 +31,52 @@ export type ManualIngredient = {
 // nutrition from its own catalog, never from the client. each one carries an Idempotency-Key, so a retry after a
 // dropped connection returns the calculation made the first time
 
-export const searchProducts = (query: string, signal?: AbortSignal): Promise<Product[]> =>
-  apiRequest("get", "/api/products", { query: query === "" ? {} : { q: query }, ...(signal ? { signal } : {}) });
+// the user's own products in two parts: «Недавние» were in a written meal, «Мои» were added and not used lately.
+// a product in both shows once, among the recent ones
+export type ProductSections = { recent: Product[]; added: Product[] };
+
+export function productSections(mine: MyProducts): ProductSections {
+  const recent = new Set(mine.recent.map(product => product.id));
+  return { recent: mine.recent, added: mine.added.filter(product => !recent.has(product.id)) };
+}
+
+// products: everything found in one list, for suggestions; sections: the own products, only without a query
+export type ProductSearchAnswer = { query: string; products: Product[]; sections: ProductSections | null };
+
+// without a query the catalog answers with the user's own products; a query searches the whole shared catalog
+export async function searchProducts(query: string, signal?: AbortSignal): Promise<ProductSearchAnswer> {
+  if (query === "") {
+    const sections = productSections(await myProducts(signal));
+    return { query, products: [...sections.recent, ...sections.added], sections };
+  }
+  const products = await apiRequest("get", "/api/products", { query: { q: query }, ...(signal ? { signal } : {}) });
+  return { query, products, sections: null };
+}
+
+export const myProducts = (signal?: AbortSignal): Promise<MyProducts> =>
+  apiRequest("get", "/api/products/mine", signal ? { signal } : {});
 
 // the answer carries the query it belongs to, so a screen shows which query its results answer
 export const productSearchQuery = (query: string) =>
   queryOptions({
     queryKey: ["products", query],
-    queryFn: async ({ signal }) => ({ query, products: await searchProducts(query, signal) }),
+    queryFn: ({ signal }) => searchProducts(query, signal),
   });
+
+// every product the user may mean by this exact name, in the order the calculation chooses: the first one is taken
+export const namesakesQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["products", "namesakes", name],
+    queryFn: ({ signal }) => apiRequest("get", "/api/products", { query: { name }, signal }),
+    staleTime: 0,
+  });
+
+export type ReportReason = "WrongNutrition" | "NotFood" | "Duplicate";
+
+// a repeated report of the same product is accepted again without counting twice
+export async function reportProduct(product: Product, reason: ReportReason): Promise<void> {
+  await apiRequest("post", "/api/products/{id}/reports", { path: { id: productId(product) }, body: { reason } });
+}
 
 export const savedDishesQuery = queryOptions({
   queryKey: ["saved-dishes"],
@@ -50,7 +88,7 @@ export function findSavedDish(id: string): Promise<SavedDishDetail> {
 }
 
 export async function addProduct(product: NewProduct): Promise<Product> {
-  return apiRequest("post", "/api/products/manual", { body: product });
+  return apiRequest("post", "/api/products", { body: product });
 }
 
 export function createManualMeal(product: Product, weightInGrams: number, mealDate: string, weightQuality: DataQuality, key: string): Promise<MealSession> {

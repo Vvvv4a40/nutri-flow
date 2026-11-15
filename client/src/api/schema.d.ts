@@ -208,6 +208,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/meal-sessions/{id}/dishes/{index}/product": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Takes another catalog product of the same name for a line; the choice is kept for later meals. */
+        put: operations["ChooseMealSessionProduct"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/meal-sessions/{id}/estimate-missing": {
         parameters: {
             query?: never;
@@ -278,17 +295,18 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/products/manual": {
+    "/api/products": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Searches the shared catalog by q, or lists every product the user may mean by an exact name. */
+        get: operations["FindProducts"];
         put?: never;
-        /** Stores manually entered nutrition values in the local catalog. */
-        post: operations["CreateManualProduct"];
+        /** Adds typed nutrition to the shared catalog; a product that is already there is merged silently. */
+        post: operations["CreateProduct"];
         delete?: never;
         options?: never;
         head?: never;
@@ -304,7 +322,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Stores reviewed per-100-gram values from a saved label photo. */
+        /** Adds reviewed per-100-gram values from a saved label photo to the shared catalog. */
         post: operations["CreateLabelProduct"];
         delete?: never;
         options?: never;
@@ -329,17 +347,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/products": {
+    "/api/products/mine": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Finds products by an exact name, or searches names and barcodes by q. */
-        get: operations["FindLocalProducts"];
+        /** Lists the products the user ate recently and the products the user added. */
+        get: operations["GetMyProducts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/products/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reports a wrong shared product: WrongNutrition, NotFood or Duplicate. */
+        post: operations["ReportProduct"];
         delete?: never;
         options?: never;
         head?: never;
@@ -353,7 +388,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Finds a product locally or retrieves and caches it from Open Food Facts. */
+        /** Finds a product in the catalog or retrieves and shares it from Open Food Facts. */
         get: operations["FindProductByBarcode"];
         put?: never;
         post?: never;
@@ -653,6 +688,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/catalog/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists reported or hidden products and barcode disagreements nobody has decided on. */
+        get: operations["ReviewCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Finds shared products in every status by name, barcode or number. */
+        get: operations["SearchAdminProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/products/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Restores (Active), hides (Hidden) or deletes (Deleted) a shared product. */
+        put: operations["SetProductStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/disagreements/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Marks a barcode disagreement as seen; the shared product stays as it is. */
+        post: operations["ResolveDisagreement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -675,11 +778,58 @@ export interface components {
             barcode: null | string;
             alias: null | string;
         };
+        AdminCatalogReviewResponse: {
+            reported: components["schemas"]["AdminProductResponse"][];
+            disagreements: components["schemas"]["AdminDisagreementResponse"][];
+        };
+        AdminDisagreementResponse: {
+            /** Format: int32 */
+            id: number;
+            product: components["schemas"]["AdminProductResponse"];
+            submittedName: string;
+            submitted: components["schemas"]["NutritionResponse"];
+            /** Format: date-time */
+            createdAtUtc: string;
+        };
+        AdminProductResponse: {
+            /** Format: int32 */
+            id: number;
+            name: string;
+            barcode: null | string;
+            /** Format: decimal */
+            calories: number;
+            /** Format: decimal */
+            proteinGrams: number;
+            /** Format: decimal */
+            fatGrams: number;
+            /** Format: decimal */
+            carbohydratesGrams: number;
+            sourceKind: string;
+            dataQuality: string;
+            sourceName: string;
+            status: string;
+            /** Format: int32 */
+            wrongNutritionReports: number;
+            /** Format: int32 */
+            notFoodReports: number;
+            /** Format: int32 */
+            duplicateReports: number;
+            /** Format: date-time */
+            lastReportAtUtc: null | string;
+            /** Format: int32 */
+            userCount: number;
+            /** Format: date-time */
+            createdAtUtc: string;
+        };
         ApplicationCapabilitiesResponse: {
             aiProvider: string;
             supportsFreeText: boolean;
             supportsLabelPhotos: boolean;
             supportsSpeechTranscription: boolean;
+        };
+        ChooseProductRequest: {
+            /** Format: int32 */
+            productId: null | number;
         };
         ConfirmEmailRequest: {
             /** Format: uuid */
@@ -823,6 +973,11 @@ export interface components {
             includedWeightInGrams: null | number;
             resolvedProduct: null | components["schemas"]["ProductResponse"];
             nutrition: null | components["schemas"]["NutritionResponse"];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            alternativeCount: number;
         };
         InviteResponse: {
             /** Format: int32 */
@@ -892,6 +1047,10 @@ export interface components {
             /** @default Diary */
             purpose: string;
         };
+        MyProductsResponse: {
+            recent: components["schemas"]["ProductResponse"][];
+            added: components["schemas"]["ProductResponse"][];
+        };
         /** @enum {unknown} */
         NutritionBasis: "Unknown" | "Per100Grams" | "Per100Milliliters" | "PerServing";
         NutritionLabelDraftResponse: {
@@ -938,6 +1097,9 @@ export interface components {
             /** @description Machine-readable error code, for example product_not_found. */
             code: string;
         };
+        ProductReportRequest: {
+            reason: null | string;
+        };
         ProductResponse: {
             name: string;
             /** Format: decimal */
@@ -955,6 +1117,12 @@ export interface components {
             barcode: null | string;
             /** Format: int32 */
             id?: null | number;
+            /** @default false */
+            isPersonalVersion: boolean;
+            /** @default false */
+            addedByOtherUser: boolean;
+            /** @default false */
+            isHidden: boolean;
         };
         RegisterRequest: {
             email: null | string;
@@ -1000,6 +1168,9 @@ export interface components {
         SetPendingMealSessionRequest: {
             /** Format: uuid */
             mealSessionId: null | string;
+        };
+        SetProductStatusRequest: {
+            status: null | string;
         };
         SetThemeRequest: {
             theme: null | string;
@@ -1782,6 +1953,89 @@ export interface operations {
             };
         };
     };
+    ChooseMealSessionProduct: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ChooseProductRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealSessionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Failed */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Precondition Required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     EstimateMissingNutrition: {
         parameters: {
             query?: never;
@@ -2088,7 +2342,40 @@ export interface operations {
             };
         };
     };
-    CreateManualProduct: {
+    FindProducts: {
+        parameters: {
+            query?: {
+                name?: string;
+                q?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductResponse"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateProduct: {
         parameters: {
             query?: never;
             header?: never;
@@ -2101,8 +2388,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
-            201: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2117,15 +2404,6 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unsupported Media Type */
@@ -2152,8 +2430,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created */
-            201: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2168,15 +2446,6 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Unsupported Media Type */
@@ -2241,13 +2510,9 @@ export interface operations {
             };
         };
     };
-    FindLocalProducts: {
+    GetMyProducts: {
         parameters: {
-            query?: {
-                name?: string;
-                q?: string;
-                limit?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -2260,8 +2525,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProductResponse"][];
+                    "application/json": components["schemas"]["MyProductsResponse"];
                 };
+            };
+        };
+    };
+    ReportProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ProductReportRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bad Request */
             400: {
@@ -2270,6 +2559,33 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -3070,6 +3386,182 @@ export interface operations {
         };
     };
     DisableInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReviewCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCatalogReviewResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SearchAdminProducts: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProductResponse"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SetProductStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["SetProductStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ResolveDisagreement: {
         parameters: {
             query?: never;
             header?: never;

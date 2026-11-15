@@ -44,6 +44,9 @@ function product(name: string, values: Nutrition, dataQuality = "Exact"): Produc
     sourceName: "Ручной ввод",
     sourceReference: null,
     barcode: null,
+    isPersonalVersion: false,
+    addedByOtherUser: false,
+    isHidden: false,
   };
 }
 
@@ -72,6 +75,7 @@ function food(
       includedWeightInGrams: grams,
       resolvedProduct,
       nutrition: values,
+      alternativeCount: 0,
     }],
     portions: [{ weightInGrams: grams, fractionOfDish: null, weightQuality, nutrition: values, nutritionQuality: quality }],
   };
@@ -334,6 +338,19 @@ describe("captureText", () => {
     expect(summary.total.carbohydratesGrams).toBeCloseTo(37.035);
     expect(kilocalories(summary.total.calories)).toBe("1\u00a0235");
     expect(summary.lines.map(reviewLineDescription)).toEqual(["Творог, 1234,5 граммов, 1234,5 килокалорий"]);
+  });
+
+  test("a line offers another product only for ingredients the catalog has namesakes of", () => {
+    const curd = product("Творог 5%", nutrition(121, 17, 5, 1.8));
+    const single = food("Творог 5%", curd, 200, "Exact", nutrition(242, 34, 10, 3.6), "Exact");
+    const ingredient = single.ingredients[0];
+    if (ingredient === undefined) throw new Error("no ingredient");
+    const withNamesakes = { ...single, ingredients: [{ ...ingredient, alternativeCount: 2 }] };
+
+    const summary = review({ ...session("ReadyForConfirmation", true), dishes: [single, withNamesakes] });
+
+    expect(summary.lines[0]?.choices).toEqual([]);
+    expect(summary.lines[1]?.choices).toEqual([{ productName: "Творог 5%", current: curd }]);
   });
 
   test("a review description asks for weight when nutrition is known but the amount is missing", () => {

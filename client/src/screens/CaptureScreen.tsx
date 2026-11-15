@@ -9,9 +9,11 @@ import { BodyText, Caption, Overline, SectionHeader } from "../components/Text";
 import type { CaptureState } from "../lib/captureState";
 import type { VoiceCapture } from "../lib/voiceCapture";
 import * as captureText from "../lib/captureText";
+import * as catalogText from "../lib/catalogText";
 import { today } from "../lib/dates";
 import { describeError } from "../ui/describeError";
 import { useEmitter, useRunner } from "../ui/uiContext";
+import { ChooseProductForm } from "./ChooseProductForm";
 import { MealReview } from "./MealReview";
 import { DishBuilderForm } from "./DishBuilderForm";
 import { ProductForm } from "./ProductForm";
@@ -24,8 +26,9 @@ const purposes: readonly SegmentedOption[] = [
   { text: "Создать блюдо", testId: "input-purpose-dish" },
 ];
 
-// a product for an ingredient of the calculation: its exact name, and the estimate the user corrects
-type ProductRequest = { name: string; initial: Product | null };
+// a product for an ingredient of the calculation: its exact name, the estimate the user corrects and the line whose
+// ingredient it is (null when the name is not one of an ingredient)
+type ProductRequest = { name: string; initial: Product | null; dishIndex: number | null };
 
 // food input: the description or a clarification, its saved text and the calculation (CaptureScreen of the blazor client).
 // the state lives in the app, so leaving the section keeps both
@@ -54,6 +57,7 @@ export function CaptureScreen({
   const [editingWeight, setEditingWeight] = useState<captureText.ReviewLine | null>(null);
   const [productRequest, setProductRequest] = useState<ProductRequest | null>(null);
   const [buildingDish, setBuildingDish] = useState(false);
+  const [choosing, setChoosing] = useState<{ dishIndex: number; choice: captureText.ProductChoice } | null>(null);
   const statusCard = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const reviewSection = useRef<HTMLElement>(null);
@@ -135,11 +139,30 @@ export function CaptureScreen({
   const lineActions = (line: captureText.ReviewLine) =>
     runner.run(async () => {
       const own = line.product !== null || line.missingProduct !== null;
-      const action = await runner.choose(line.name, "Отмена", "Убрать из записи", "Изменить вес", ...(own ? ["Указать свои КБЖУ"] : []));
+      const action = await runner.choose(
+        line.name,
+        "Отмена",
+        "Убрать из записи",
+        "Изменить вес",
+        ...(line.choices.length > 0 ? [catalogText.chooseTitle] : []),
+        ...(own ? ["Указать свои КБЖУ"] : []),
+      );
       if (action === "Изменить вес") {
         setEditingWeight(line);
+      } else if (action === catalogText.chooseTitle) {
+        // a dish of several ingredients first names the one to change
+        const choice =
+          line.choices.length === 1
+            ? line.choices[0]
+            : await chooseIngredient(line.choices);
+        if (choice !== undefined) setChoosing({ dishIndex: line.dishIndex, choice });
       } else if (action === "Указать свои КБЖУ") {
-        setProductRequest({ name: line.missingProduct ?? line.product?.name ?? line.name, initial: line.product });
+        const ingredient = line.missingProduct ?? line.product?.name ?? null;
+        setProductRequest({
+          name: ingredient ?? line.name,
+          initial: line.product,
+          dishIndex: ingredient === null ? null : line.dishIndex,
+        });
       } else if (action === "Убрать из записи") {
         try {
           await capture.removeDish(line.dishIndex);
@@ -150,6 +173,15 @@ export function CaptureScreen({
         }
       }
     });
+
+  const chooseIngredient = async (choices: readonly captureText.ProductChoice[]) => {
+    const answer = await runner.chooseFrom(
+      "Какой продукт заменить?",
+      "Отмена",
+      choices.map((choice, index) => ({ text: choice.productName, role: "default", key: String(index) })),
+    );
+    return answer === null ? undefined : choices[Number(answer)];
+  };
 
   const restart = () =>
     runner.run(async () => {
@@ -216,7 +248,7 @@ export function CaptureScreen({
           ref={statusCard}
           session={session}
           onAddProduct={name => {
-            setProductRequest({ name, initial: null });
+            setProductRequest({ name, initial: null, dishIndex: null });
           }}
           onRefresh={() =>
             runner.run(async () => {
@@ -376,10 +408,16 @@ export function CaptureScreen({
           initialName={productRequest.name}
           exactName
           initial={productRequest.initial}
-          onSaved={async () => {
-            // the calculation finds the new product by its name on the next read
-            await capture.refresh();
+          onSaved={async product => {
             pendingFocus.current = "review";
+            // a product chosen for the name before outranks a newly added one, so the own values are chosen explicitly;
+            // otherwise the calculation finds the new product by its name on the next read
+            const dishIndex = productRequest.dishIndex;
+            if (dishIndex !== null && product.id !== null && product.id !== undefined) {
+              await capture.chooseProduct(dishIndex, product.id);
+            } else {
+              await capture.refresh();
+            }
           }}
           onClose={() => {
             setProductRequest(null);
@@ -396,6 +434,21 @@ export function CaptureScreen({
           }}
           onClose={() => {
             setBuildingDish(false);
+          }}
+        />
+      )}
+
+      {choosing !== null && (
+        <ChooseProductForm
+          capture={capture}
+          dishIndex={choosing.dishIndex}
+          choice={choosing.choice}
+          onChanged={() => {
+            // the line that opened the form may be gone with the change
+            pendingFocus.current = capture.session === null ? "editor" : "review";
+          }}
+          onClose={() => {
+            setChoosing(null);
           }}
         />
       )}

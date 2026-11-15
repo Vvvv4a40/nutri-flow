@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import * as accountApi from "../api/account";
 import type { Account } from "../api/account";
 import { ActionButton, GhostButton } from "../components/Buttons";
@@ -12,12 +12,16 @@ import { needsInstallHint, type InstallPrompt } from "../platform/installPrompt"
 import { useEmitter, useRunner } from "../ui/uiContext";
 import { ThemePicker } from "./ThemePicker";
 
+// only an administrator opens it, so its code is loaded on the first opening
+const AdminScreen = lazy(() => import("./AdminScreen").then(module => ({ default: module.AdminScreen })));
+
 export const versionText = (version: string) => `Версия ${version} · веб`;
 
 export const installHint =
   "Чтобы установить NutriFlow, нажмите «Поделиться» в Safari и выберите «На экран «Домой»», затем откройте приложение с иконки.";
 
-// the account, the theme and the installation of the app; the limits and the own key of the recognition come later
+// the account, the administration for an administrator, the theme and the installation of the app; the limits and
+// the own key of the recognition come later
 export function SettingsScreen({
   themes,
   install,
@@ -39,6 +43,7 @@ export function SettingsScreen({
   useEmitter(install);
   const hint = needsInstallHint();
   const [deleting, setDeleting] = useState(false);
+  const [administering, setAdministering] = useState(false);
 
   const installApp = () =>
     runner.run(async () => {
@@ -70,6 +75,26 @@ export function SettingsScreen({
           }}
         />
       </Card>
+      {account.isAdmin && (
+        <>
+          <SectionHeader title="Администрирование" />
+          <Card testId="settings-admin">
+            <BodyText muted>Жалобы на продукты, расхождения по штрихкодам и приглашения.</BodyText>
+            <ActionButton
+              text="Открыть администрирование"
+              secondary
+              testId="settings-admin-open"
+              // the module is loaded inside the action: a slow network shows the spinner, a failed load the error dialog
+              onClick={() =>
+                runner.run(async () => {
+                  await import("./AdminScreen");
+                  setAdministering(true);
+                })
+              }
+            />
+          </Card>
+        </>
+      )}
       <SectionHeader title="Тема" />
       <ThemePicker themes={themes} />
       {(install.canInstall || hint) && (
@@ -88,6 +113,15 @@ export function SettingsScreen({
       <Caption className="nf-settings__version" testId="settings-version">
         {versionText(version)}
       </Caption>
+      {administering && (
+        <Suspense fallback={null}>
+          <AdminScreen
+            onClose={() => {
+              setAdministering(false);
+            }}
+          />
+        </Suspense>
+      )}
       {deleting && (
         <DeleteAccountForm
           onClose={() => {

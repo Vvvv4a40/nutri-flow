@@ -16,6 +16,7 @@ export type MealApi = {
   addMessage: (id: string, message: string, key: string) => Promise<MealSession>;
   setDishWeight: (session: MealSession, index: number, grams: number) => Promise<MealSession>;
   removeDish: (session: MealSession, index: number) => Promise<MealSession>;
+  chooseProduct: (session: MealSession, index: number, productId: number) => Promise<MealSession>;
   estimateMissing: (id: string) => Promise<MealSession>;
   confirm: (session: MealSession) => Promise<ConfirmResult>;
 };
@@ -35,6 +36,7 @@ export const serverMeals: MealApi = {
   addMessage: meals.addMessage,
   setDishWeight: meals.setDishWeight,
   removeDish: meals.removeDish,
+  chooseProduct: meals.chooseProduct,
   estimateMissing: meals.estimateMissing,
   confirm: meals.confirmSession,
 };
@@ -118,6 +120,16 @@ function isDraft(value: unknown): value is InputDraft {
 // the change closes behind the dialog
 export class CalculationChanged extends Error {
   override readonly name = "CalculationChanged";
+}
+
+// a refused change that the current calculation explains: it is read again and shown instead
+function calculationChangedText(code: string): string | null {
+  switch (code) {
+    case "meal_session_changed": return "Расчёт уже изменился. Посмотрите его ещё раз и повторите правку.";
+    case "dish_not_found": return "Этой строки в расчёте уже нет. Расчёт обновлён.";
+    case "product_not_found": return "Этого продукта уже нет среди вариантов. Расчёт обновлён.";
+    default: return null;
+  }
 }
 
 // the food input: the calculation that is not written down yet and the typed text, kept on the device after every
@@ -357,6 +369,10 @@ export class CaptureState extends Emitter {
     await this.change(session => this.api.removeDish(session, index));
   }
 
+  chooseProduct(index: number, productId: number): Promise<void> {
+    return this.change(session => this.api.chooseProduct(session, index, productId));
+  }
+
   async estimateMissing(): Promise<void> {
     try {
       await this.change(session => this.api.estimateMissing(session.id));
@@ -373,13 +389,10 @@ export class CaptureState extends Emitter {
       changed = await apply(session);
     } catch (error) {
       if (isGone(error)) throw this.drop(error);
-      if (error instanceof ApiException && (error.code === "meal_session_changed" || error.code === "dish_not_found")) {
+      const changedText = error instanceof ApiException ? calculationChangedText(error.code) : null;
+      if (changedText !== null) {
         await this.refresh();
-        throw new CalculationChanged(
-          error.code === "dish_not_found"
-            ? "Этой строки в расчёте уже нет. Расчёт обновлён."
-            : "Расчёт уже изменился. Посмотрите его ещё раз и повторите правку.",
-        );
+        throw new CalculationChanged(changedText);
       }
       throw error;
     }

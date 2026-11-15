@@ -68,7 +68,7 @@ public static class ManualMealDrafts
     // a session built from a hand-picked product: a new message would let the model choose by name, so the name must
     // still lead to that one product
     public static async Task RequireUnambiguousSelectionAsync(
-        LocalProductCatalog catalog, SavedDishStore dishes, StoredMealSession session, CancellationToken cancellationToken)
+        ProductCatalog catalog, SavedDishStore dishes, StoredMealSession session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(dishes);
@@ -86,18 +86,28 @@ public static class ManualMealDrafts
             }
 
             StoredSavedDish? selectedDish = dishSelection ? await dishes.FindByNameAsync(handle, cancellationToken) : null;
+            IReadOnlyList<StoredProduct> selectedProducts = productSelection
+                ? await catalog.FindStoredByNameAsync(handle, cancellationToken)
+                : [];
             Product? selectedProduct = productSelection
-                ? (await catalog.FindByNameAsync(handle, cancellationToken)).SingleOrDefault()
+                ? selectedProducts.SingleOrDefault()?.Product
                 : selectedDish?.Product;
             if (selectedProduct is null)
             {
                 throw new ManualSelectionAmbiguousException();
             }
 
-            IReadOnlyList<Product> products = await catalog.FindByNameAsync(selectedProduct.Name, cancellationToken);
+            // a new message lets the model name the food again; the name must still lead to the chosen record.
+            // Choosing it marked it for this user, so it comes first among its namesakes
+            IReadOnlyList<StoredProduct> products = await catalog.FindStoredByNameAsync(selectedProduct.Name, cancellationToken);
             StoredSavedDish? namesakeDish = await dishes.FindByNameAsync(selectedProduct.Name, cancellationToken);
-            if (products.Count > 1 || (products.Count != 0 && namesakeDish is not null) ||
-                (dishSelection && namesakeDish?.Id != selectedDish?.Id))
+            bool productLeadsElsewhere = productSelection &&
+                                         (products.Count == 0 || products[0].Id != selectedProducts[0].Id);
+            // somebody else's product does not compete with the user's own dish, just as in MealPreviewBuilder
+            bool ownNamesakeProduct = products.Any(product =>
+                product.AddedByUser || product.IsPersonalVersion || product.SelectedAtUtc is not null);
+            if (productLeadsElsewhere || (productSelection && namesakeDish is not null) ||
+                (dishSelection && (ownNamesakeProduct || namesakeDish?.Id != selectedDish?.Id)))
             {
                 throw new ManualSelectionAmbiguousException();
             }

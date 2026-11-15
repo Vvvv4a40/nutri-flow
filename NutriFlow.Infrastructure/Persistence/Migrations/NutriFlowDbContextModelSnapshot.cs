@@ -20,6 +20,7 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.11")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
@@ -396,7 +397,7 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<string>("NormalizedName")
+                    b.Property<string>("NameKey")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -411,12 +412,58 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ProductId");
 
-                    b.HasIndex("UserId", "NormalizedName");
+                    b.HasIndex("UserId", "NameKey");
 
-                    b.HasIndex("UserId", "ProductId", "NormalizedName")
+                    b.HasIndex("UserId", "ProductId", "NameKey")
                         .IsUnique();
 
                     b.ToTable("ProductAliases", (string)null);
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductDisagreementRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Calories")
+                        .HasColumnType("numeric");
+
+                    b.Property<decimal>("CarbohydratesGrams")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("FatGrams")
+                        .HasColumnType("numeric");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("ProteinGrams")
+                        .HasColumnType("numeric");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ProductDisagreements", (string)null);
                 });
 
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductRecord", b =>
@@ -437,6 +484,12 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("CarbohydratesGrams")
                         .HasColumnType("numeric");
 
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal>("FatGrams")
                         .HasColumnType("numeric");
 
@@ -445,7 +498,7 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
-                    b.Property<string>("NormalizedName")
+                    b.Property<string>("NameKey")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -468,6 +521,12 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SubmittedQuality")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
@@ -475,15 +534,63 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Barcode")
                         .IsUnique()
-                        .HasFilter("\"UserId\" IS NULL AND \"Barcode\" IS NOT NULL");
+                        .HasFilter("\"UserId\" IS NULL AND \"Barcode\" IS NOT NULL AND \"Status\" <> 3");
+
+                    b.HasIndex("CreatedByUserId");
 
                     b.HasIndex("UserId", "Barcode")
                         .IsUnique()
                         .HasFilter("\"UserId\" IS NOT NULL AND \"Barcode\" IS NOT NULL");
 
-                    b.HasIndex("UserId", "NormalizedName");
+                    b.HasIndex("UserId", "NameKey");
+
+                    b.HasIndex(new[] { "NameKey" }, "IX_Products_ActiveEstimate")
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NULL AND \"Status\" = 0 AND \"SourceReference\" = 'ai-estimate'");
+
+                    b.HasIndex(new[] { "NameKey" }, "IX_Products_NameKey_Prefix");
+
+                    NpgsqlIndexBuilderExtensions.UseCollation(b.HasIndex(new[] { "NameKey" }, "IX_Products_NameKey_Prefix"), new[] { "C" });
+
+                    b.HasIndex(new[] { "NameKey" }, "IX_Products_NameKey_Trigrams");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex(new[] { "NameKey" }, "IX_Products_NameKey_Trigrams"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex(new[] { "NameKey" }, "IX_Products_NameKey_Trigrams"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("Products", (string)null);
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductReportRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Reason")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "CreatedAtUtc");
+
+                    b.ToTable("ProductReports", (string)null);
                 });
 
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.SavedDishRecord", b =>
@@ -538,6 +645,30 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("SavedDishes", (string)null);
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserProductRecord", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("AddedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LastUsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("SelectedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId", "ProductId");
+
+                    b.HasIndex("ProductId");
+
+                    b.ToTable("UserProducts", (string)null);
                 });
 
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserSettingsRecord", b =>
@@ -653,12 +784,46 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
                 });
 
-            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductRecord", b =>
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductDisagreementRecord", b =>
                 {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.ProductRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductRecord", b =>
+                {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductReportRecord", b =>
+                {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.ProductRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.SavedDishRecord", b =>
@@ -674,6 +839,23 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserProductRecord", b =>
+                {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.ProductRecord", "Product")
+                        .WithMany("Users")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Product");
                 });
 
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserSettingsRecord", b =>
@@ -698,6 +880,8 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.ProductRecord", b =>
                 {
                     b.Navigation("Aliases");
+
+                    b.Navigation("Users");
                 });
 #pragma warning restore 612, 618
         }

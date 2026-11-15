@@ -1,9 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import type { components } from "../api/schema";
 import {
-  barcodeProblem, confirmReplace, dishes, dishDescription, ingredientSource, ingredientWeight, mealDay,
+  barcodeProblem, canReport, confirmReplace, dishes, dishDescription, ingredientSource, ingredientWeight, mealDay,
   nothingFound, per100Calories, productDescription, products, replaceMessage, replaceTitle, savedIngredientWeight,
-  searchSummary,
+  productLabels, reportReasons, searchSummary, sourceLink,
 } from "./catalogText";
 
 type Product = components["schemas"]["ProductResponse"];
@@ -20,6 +20,9 @@ const product: Product = {
   sourceName: "Ручной ввод пользователя",
   sourceReference: null,
   barcode: null,
+  isPersonalVersion: false,
+  addedByOtherUser: false,
+  isHidden: false,
 };
 
 const ingredient: IngredientPreview = {
@@ -31,6 +34,7 @@ const ingredient: IngredientPreview = {
   includedWeightInGrams: 150,
   resolvedProduct: product,
   nutrition: null,
+  alternativeCount: 0,
 };
 
 describe("catalogText", () => {
@@ -100,7 +104,7 @@ describe("catalogText", () => {
   });
 
   test("a missing product names the query and ways to add it", () => {
-    expect(nothingFound("рис")).toBe("В каталоге нет «рис». Добавьте продукт вручную или по штрихкоду.");
+    expect(nothingFound("рис")).toBe("В общей базе нет «рис». Добавьте продукт вручную или по штрихкоду.");
   });
 
   test("a dish description uses its saved nutrition and quality", () => {
@@ -135,5 +139,42 @@ describe("catalogText", () => {
     expect(replaceMessage).toBe("Неподтверждённый расчёт и набранный текст заменятся новым расчётом. Дневник не изменится.");
     await expect(confirm()).resolves.toBe(accepted);
     expect(runner.confirm).toHaveBeenCalledExactlyOnceWith(replaceTitle, replaceMessage, "Заменить", "Оставить");
+  });
+
+  test("labels say whose product it is and that nobody checked it", () => {
+    const other = { ...product, addedByOtherUser: true, dataQuality: "Unknown" };
+    expect(productLabels(product)).toEqual([]);
+    expect(productLabels(other).map(label => label.text)).toEqual(["от пользователя", "не проверено"]);
+    expect(productLabels({ ...other, isPersonalVersion: true, dataQuality: "Exact" }).map(label => label.text)).toEqual(["ваша версия"]);
+    expect(productLabels({ ...product, isHidden: true }).map(label => label.text)).toEqual(["скрыт"]);
+    // an estimate is marked by «≈» at its number, not by a label
+    expect(productLabels({ ...product, dataQuality: "Estimated" })).toEqual([]);
+  });
+
+  test("the spoken name of a row starts with the product and says its labels", () => {
+    expect(productDescription({ ...product, addedByOtherUser: true, dataQuality: "Unknown" }, ["Сейчас в расчёте"])).toBe(
+      "Творог. Сейчас в расчёте. Добавил другой пользователь. Не проверено. На 100 граммов: 121 килокалорий, белки 17, жиры 5, углеводы 2 граммов",
+    );
+  });
+
+  test.each([
+    ["label-photo", null],
+    ["label-photo:1.jpg", null],
+    ["ai-estimate", null],
+    [null, null],
+    ["https://world.openfoodfacts.org/product/4600000000000", "https://world.openfoodfacts.org/product/4600000000000"],
+  ])("only a public page is shown as the source: %s", (reference, shown) => {
+    expect(sourceLink({ sourceReference: reference })).toBe(shown);
+  });
+
+  test("a personal version or a product without a number cannot be reported", () => {
+    expect(canReport({ ...product, id: 5 })).toBe(true);
+    expect(canReport({ ...product, id: 5, isPersonalVersion: true })).toBe(false);
+    expect(canReport(product)).toBe(false);
+    expect(reportReasons.map(reason => [reason.reason, reason.text])).toEqual([
+      ["WrongNutrition", "Неверные КБЖУ"],
+      ["NotFood", "Не продукт"],
+      ["Duplicate", "Дубль"],
+    ]);
   });
 });

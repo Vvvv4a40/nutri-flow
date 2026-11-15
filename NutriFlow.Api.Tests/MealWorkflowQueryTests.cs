@@ -46,9 +46,9 @@ public sealed class MealWorkflowQueryTests
         Assert.All(first.Dishes, dish => Assert.Equal(100m, dish.TotalNutrition?.Calories));
 
         using HttpResponseMessage save = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             new CreateManualProductRequest("Демо-продукт A", 110m, 10m, 4m, 6m, false));
-        await ApiTestAssertions.AssertStatusAsync(factory, save, HttpStatusCode.Created);
+        await ApiTestAssertions.AssertStatusAsync(factory, save, HttpStatusCode.OK);
         counter.Reset();
 
         using HttpResponseMessage get = await client.GetAsync($"/api/meal-sessions/{first.Id}");

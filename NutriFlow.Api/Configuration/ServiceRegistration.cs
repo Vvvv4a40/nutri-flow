@@ -107,10 +107,16 @@ internal static class ServiceRegistration
 
         builder.Services.AddDbContext<NutriFlowDbContext>(
             options => options.UseNpgsql(connectionString));
+        // thresholds of the duplicate check and of reports; a wrong value stops the start instead of merging wrongly
+        CatalogSettings catalogSettings = builder.Configuration.GetSection("Catalog").Get<CatalogSettings>() ?? new();
+        catalogSettings.Validate();
+        builder.Services.AddSingleton(catalogSettings);
         // every store is built for the signed-in user and filters by them; there is no constructor without an owner
-        builder.Services.AddScoped(serviceProvider => new LocalProductCatalog(
+        builder.Services.AddScoped(serviceProvider => new ProductCatalog(
             serviceProvider.GetRequiredService<NutriFlowDbContext>(),
-            serviceProvider.GetRequiredService<CurrentUser>().Id));
+            serviceProvider.GetRequiredService<CurrentUser>().Id,
+            serviceProvider.GetRequiredService<CatalogSettings>()));
+        builder.Services.AddScoped<ProductModerationStore>();
         builder.Services.AddScoped<ProductLookupService>();
         builder.Services.AddScoped(serviceProvider => new MealSessionStore(
             serviceProvider.GetRequiredService<NutriFlowDbContext>(),
@@ -250,7 +256,7 @@ internal static class ServiceRegistration
             serviceProvider.GetRequiredService<GroqTextChain>().CreateEstimator());
         builder.Services.AddScoped<IMealParser>(serviceProvider =>
         {
-            LocalProductCatalog catalog = serviceProvider.GetRequiredService<LocalProductCatalog>();
+            ProductCatalog catalog = serviceProvider.GetRequiredService<ProductCatalog>();
             return new AutoNutritionMealParser(
                 new CatalogAwareMealParser(serviceProvider.GetRequiredService<GroqTextChain>(), catalog),
                 catalog,

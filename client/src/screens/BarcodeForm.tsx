@@ -176,7 +176,7 @@ export function BarcodeForm({
               <Notice icon="check" tone="success" testId="barcode-found">
                 Продукт добавлен в каталог. Сверьте значения с упаковкой.
               </Notice>
-              <ProductCard product={found} testId="barcode-product" />
+              <ProductCard product={found} reportable testId="barcode-product" />
             </>
           ) : missing ? (
             <Notice

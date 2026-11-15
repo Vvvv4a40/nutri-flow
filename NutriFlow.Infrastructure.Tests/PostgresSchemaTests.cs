@@ -22,7 +22,7 @@ public sealed class PostgresSchemaTests
             ORDER BY 1
             """).ToArrayAsync();
 
-        Assert.Equal(19, columns.Length);
+        Assert.Equal(23, columns.Length);
         Assert.All(columns, column => Assert.EndsWith(":numeric:-:-", column, StringComparison.Ordinal));
     }
 
@@ -92,7 +92,7 @@ public sealed class PostgresSchemaTests
     {
         await using TestDatabase database = new();
         await using NutriFlowDbContext context = database.CreateContext();
-        await context.Database.ExecuteSqlRawAsync("CREATE EXTENSION pg_trgm");
+        // the migration SharedCatalog creates the extension for the trigram index of product names
 
         Assert.Equal(1d, await context.Database.SqlQueryRaw<double>(
             "SELECT similarity('ГРЕЧКА ВАРЁНАЯ', 'гречка варёная')::float8 AS \"Value\"").SingleAsync());

@@ -498,7 +498,7 @@ public sealed class MealWorkflowApiTests
             IsEstimated: false);
 
         HttpResponseMessage productResponse = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             betterProduct);
         HttpResponseMessage confirmationResponse = await client.PostAsJsonAsync(
             $"/api/meal-sessions/{session.Id}/confirm",
@@ -506,7 +506,7 @@ public sealed class MealWorkflowApiTests
         ConfirmMealSessionResponse confirmation = await ReadAsync<
             ConfirmMealSessionResponse>(confirmationResponse);
 
-        Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, productResponse.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, confirmationResponse.StatusCode);
         Assert.Equal("StalePreview", confirmation.Outcome);
         Assert.NotEqual(session.PreviewToken, confirmation.Session.PreviewToken);
@@ -612,7 +612,7 @@ public sealed class MealWorkflowApiTests
                      issue.IngredientName == "Макароны сухие");
 
         HttpResponseMessage productResponse = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             new CreateManualProductRequest(
                 "Макароны сухие",
                 350m,
@@ -625,7 +625,7 @@ public sealed class MealWorkflowApiTests
             $"/api/meal-sessions/{initial.Id}",
             JsonOptions) ?? throw new InvalidDataException();
 
-        Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, productResponse.StatusCode);
         Assert.Equal("ReadyForConfirmation", refreshed.Status);
         Assert.True(refreshed.CanConfirm);
         Assert.Empty(refreshed.Issues);
@@ -646,7 +646,7 @@ public sealed class MealWorkflowApiTests
         const string barcode = "12345678";
 
         HttpResponseMessage productResponse = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             new CreateManualProductRequest(
                 "Manufacturer milk",
                 60m,
@@ -663,7 +663,7 @@ public sealed class MealWorkflowApiTests
                 "/api/products?name=%D0%BC%D0%BE%D0%BB%D0%BE%D0%BA%D0%BE",
                 JsonOptions);
 
-        Assert.Equal(HttpStatusCode.Created, productResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, productResponse.StatusCode);
         Assert.Equal(HttpStatusCode.OK, aliasResponse.StatusCode);
         Assert.Equal("Manufacturer milk", Assert.Single(matches!).Name);
     }
@@ -675,7 +675,7 @@ public sealed class MealWorkflowApiTests
         using HttpClient client = await factory.CreateSignedInClientAsync();
 
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             new CreateManualProductRequest(
                 "Invalid product",
                 1001m,
@@ -873,7 +873,7 @@ public sealed class MealWorkflowApiTests
         HttpResponseMessage photoResponse = await client.GetAsync(
             $"/api/label-photos/{Uri.EscapeDataString(fileName)}");
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("LabelPhoto", product.SourceKind);
         Assert.Equal("Verified", product.DataQuality);
         Assert.Equal(photoReference, product.SourceReference);
@@ -981,7 +981,7 @@ public sealed class MealWorkflowApiTests
     private static async Task AddTestProductAsync(HttpClient client)
     {
         HttpResponseMessage response = await client.PostAsJsonAsync(
-            "/api/products/manual",
+            "/api/products",
             new CreateManualProductRequest(
                 "Тестовый продукт",
                 100m,
@@ -990,7 +990,7 @@ public sealed class MealWorkflowApiTests
                 6m,
                 IsEstimated: false));
 
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response)

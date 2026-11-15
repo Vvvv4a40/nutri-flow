@@ -88,7 +88,7 @@ public sealed class OpenApiMetadataApiTests
     }
 
     [Theory]
-    [InlineData("/api/products/manual")]
+    [InlineData("/api/products")]
     [InlineData("/api/products/from-label")]
     [InlineData("/api/products/aliases")]
     public async Task JsonOnlyRequest_DescribesItsActualUnsupportedMediaTypeProblem(string path)
@@ -213,8 +213,8 @@ public sealed class OpenApiMetadataApiTests
             isEstimated = false
         });
         using StringContent productBody = new(values, Encoding.UTF8, "application/json");
-        using HttpResponseMessage product = await client.PostAsync("/api/products/manual", productBody);
-        await ApiTestAssertions.AssertStatusAsync(factory, product, HttpStatusCode.Created);
+        using HttpResponseMessage product = await client.PostAsync("/api/products", productBody);
+        await ApiTestAssertions.AssertStatusAsync(factory, product, HttpStatusCode.OK);
         using JsonDocument productDocument = JsonDocument.Parse(await product.Content.ReadAsStringAsync());
         AssertNutritionNumbers(productDocument.RootElement);
 
@@ -233,7 +233,7 @@ public sealed class OpenApiMetadataApiTests
     }
 
     [Theory]
-    [InlineData("/api/products/manual", "POST")]
+    [InlineData("/api/products", "POST")]
     [InlineData("/api/daily-goals/2026-10-06", "PUT")]
     public async Task NumericStringRequests_AreRejectedAsBadRequests(string path, string method)
     {

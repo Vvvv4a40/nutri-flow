@@ -146,7 +146,12 @@ export type ReviewLine = {
   missingProduct: string | null;
   // the product of a line made of one product, for its own nutrition
   product: Product | null;
+  // ingredients the shared catalog has other products of the same name for
+  choices: ProductChoice[];
 };
+
+// an ingredient of a line and the product the calculation took for it, one of several of that name
+export type ProductChoice = { productName: string; current: Product | null };
 
 export type ReviewSummary = { lines: ReviewLine[]; total: Nutrition; estimated: boolean; lacksNutrition: boolean };
 
@@ -198,6 +203,9 @@ export function review(session: MealSession): ReviewSummary {
       estimated,
       missingProduct: dish.ingredients.find(ingredient => ingredient.resolvedProduct == null)?.productName ?? null,
       product: onlyIngredient?.resolvedProduct ?? null,
+      choices: dish.ingredients
+        .filter(ingredient => ingredient.alternativeCount > 0)
+        .map(ingredient => ({ productName: ingredient.productName, current: ingredient.resolvedProduct })),
     };
   });
 

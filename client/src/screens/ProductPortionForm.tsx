@@ -68,7 +68,7 @@ export function ProductPortionForm({
       footer={<ActionButton text="Посмотреть расчёт" testId="portion-preview" onClick={preview} />}
     >
       <Headline>{product.name}</Headline>
-      <ProductCard product={product} testId="product-portion-card" />
+      <ProductCard product={product} reportable testId="product-portion-card" />
       <Field
         ref={field}
         label="Вес порции, г"

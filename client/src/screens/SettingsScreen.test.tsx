@@ -1,5 +1,7 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { createQueryClient } from "../api/queryClient";
 import { ThemeState } from "../lib/themeState";
 import { AppUpdates, type UpdateEnvironment } from "../platform/appUpdates";
 import { InstallPrompt } from "../platform/installPrompt";
@@ -42,13 +44,16 @@ function renderSettings(
   theme = themes().state,
   onSignOut: () => Promise<void> = () => Promise.resolve(),
   onDeleted: () => void = () => {},
+  signedIn = account,
 ) {
   render(
-    <UiRoot>
-      <SettingsScreen themes={theme} install={install} version="1.2.3" account={account} onSignOut={onSignOut} onDeleted={onDeleted}>
-        <p data-testid="extra">extra</p>
-      </SettingsScreen>
-    </UiRoot>,
+    <QueryClientProvider client={createQueryClient()}>
+      <UiRoot>
+        <SettingsScreen themes={theme} install={install} version="1.2.3" account={signedIn} onSignOut={onSignOut} onDeleted={onDeleted}>
+          <p data-testid="extra">extra</p>
+        </SettingsScreen>
+      </UiRoot>
+    </QueryClientProvider>,
   );
 }
 
@@ -115,6 +120,20 @@ describe("SettingsScreen", () => {
     expect(screen.getByTestId("settings-version").textContent).toBe(versionText("1.2.3"));
     expect(screen.getByTestId("settings-version").textContent).toBe("Версия 1.2.3 · веб");
     expect(screen.getByTestId("extra")).not.toBeNull();
+  });
+
+  test("the administration is offered only to an administrator and opens over the settings", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ reported: [], disagreements: [] }))));
+    renderSettings();
+    expect(screen.queryByTestId("settings-admin")).toBeNull();
+    cleanup();
+
+    renderSettings(undefined, undefined, undefined, undefined, { ...account, isAdmin: true });
+    fireEvent.click(screen.getByTestId("settings-admin-open"));
+
+    expect(await screen.findByTestId("admin-review-empty")).not.toBeNull();
+    expect(screen.getByTestId("admin-form")).not.toBeNull();
+    vi.unstubAllGlobals();
   });
 
   test("choosing a theme applies and saves it, and the choice is marked", async () => {

@@ -8,7 +8,7 @@ namespace NutriFlow.Api.Services;
 
 // turns a parsed draft into the calculation the user reviews: picks a catalog product for every ingredient, counts
 // nutrition on decimals, takes the worst data quality of the inputs, and signs the result with a version token
-public sealed class MealPreviewBuilder(LocalProductCatalog catalog, SavedDishStore savedDishStore)
+public sealed class MealPreviewBuilder(ProductCatalog catalog, SavedDishStore savedDishStore)
 {
     public async Task<MealEvaluation> EvaluateAsync(
         MealDraft draft,
@@ -121,7 +121,8 @@ public sealed class MealPreviewBuilder(LocalProductCatalog catalog, SavedDishSto
                         : ResponseMapper.ToProductResponse(selection.Product, selection.ProductId),
                     ingredientNutrition is null
                         ? null
-                        : ResponseMapper.ToNutritionResponse(ingredientNutrition)));
+                        : ResponseMapper.ToNutritionResponse(ingredientNutrition),
+                    selection.AlternativeCount));
             }
 
             if (dish.FinalWeightInGrams is null)
@@ -292,13 +293,17 @@ public sealed class MealPreviewBuilder(LocalProductCatalog catalog, SavedDishSto
         IReadOnlyList<StoredProduct> storedMatches = await catalog.FindStoredByNameAsync(
             productName,
             cancellationToken);
-        Product[] matches = storedMatches.Select(match => match.Product).ToArray();
         StoredSavedDish? savedDish = await savedDishStore.FindByNameAsync(productName, cancellationToken);
 
         if (savedDish is not null)
         {
+            // the user's own dish beats somebody else's product of that name; it conflicts only with a product
+            // the user added or chose
             NutritionValues savedNutrition = savedDish.Product.NutritionPer100Grams;
-            bool conflictingProduct = matches.Any(product =>
+            bool conflictingProduct = storedMatches
+                .Where(match => match.AddedByUser || match.IsPersonalVersion || match.SelectedAtUtc is not null)
+                .Select(match => match.Product)
+                .Any(product =>
                 product.NutritionPer100Grams.Calories != savedNutrition.Calories ||
                 product.NutritionPer100Grams.ProteinGrams != savedNutrition.ProteinGrams ||
                 product.NutritionPer100Grams.FatGrams != savedNutrition.FatGrams ||
@@ -309,39 +314,25 @@ public sealed class MealPreviewBuilder(LocalProductCatalog catalog, SavedDishSto
                 : new ProductSelection(savedDish.Product, IsAmbiguous: false, ProductId: null);
         }
 
-        if (matches.Length == 0)
-        {
-            return new ProductSelection(null, IsAmbiguous: false);
-        }
+        // the catalog lists namesakes in the order of ProductChooser: the first one is taken, the others are offered
+        // as "choose another product" instead of stopping the calculation
+        return storedMatches.Count == 0
+            ? new ProductSelection(null, IsAmbiguous: false)
+            : new ProductSelection(storedMatches[0].Product, IsAmbiguous: false, storedMatches[0].Id,
+                storedMatches.Count - 1);
+    }
 
-        int bestQuality = matches.Max(product => QualityRank(
-            product.Source.Quality));
-        Product[] bestMatches = matches
-            .Where(product => QualityRank(product.Source.Quality) == bestQuality)
-            .ToArray();
-        int distinctNutritionCount = bestMatches
-            .Select(product => new
-            {
-                product.NutritionPer100Grams.Calories,
-                product.NutritionPer100Grams.ProteinGrams,
-                product.NutritionPer100Grams.FatGrams,
-                product.NutritionPer100Grams.CarbohydratesGrams
-            })
-            .Distinct()
-            .Count();
+    // the products of a confirmed meal become recent ones and win among namesakes next time
+    public Task MarkUsedAsync(MealPreviewDocument document, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
 
-        if (distinctNutritionCount > 1)
-        {
-            return new ProductSelection(null, IsAmbiguous: true);
-        }
-
-        Product selected = bestMatches
-            .OrderBy(product => SourceRank(product.Source.Kind))
-            .ThenBy(product => product.Source.Name, StringComparer.Ordinal)
-            .First();
-
-        return new ProductSelection(selected, IsAmbiguous: false,
-            storedMatches[Array.IndexOf(matches, selected)].Id);
+        return catalog.MarkUsedAsync(
+            document.Dishes
+                .SelectMany(dish => dish.Ingredients)
+                .Select(ingredient => ingredient.ResolvedProduct?.Id)
+                .OfType<int>(),
+            cancellationToken);
     }
 
     private static NutritionValues SumNutrition(
@@ -380,19 +371,6 @@ public sealed class MealPreviewBuilder(LocalProductCatalog catalog, SavedDishSto
         return qualities.Aggregate(WorstQuality);
     }
 
-    private static int SourceRank(NutritionSourceKind kind)
-    {
-        return kind switch
-        {
-            NutritionSourceKind.LabelPhoto => 0,
-            NutritionSourceKind.ManualInput => 1,
-            NutritionSourceKind.NutriFlowCatalog => 2,
-            NutritionSourceKind.WebPage => 3,
-            NutritionSourceKind.ExternalService => 4,
-            NutritionSourceKind.DishPhoto => 5,
-            _ => 6
-        };
-    }
-
-    private sealed record ProductSelection(Product? Product, bool IsAmbiguous, int? ProductId = null);
+    private sealed record ProductSelection(
+        Product? Product, bool IsAmbiguous, int? ProductId = null, int AlternativeCount = 0);
 }

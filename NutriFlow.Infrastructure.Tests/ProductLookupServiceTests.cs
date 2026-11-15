@@ -13,10 +13,14 @@ public sealed class ProductLookupServiceTests
     {
         await using TestDatabase database = new TestDatabase();
         await database.MigrateAsync();
-        Product localProduct = CreateProduct("Local product", "12345678");
+        Product localProduct = new(
+            "Local product",
+            new NutritionValues(100m, 10m, 5m, 4m),
+            new NutritionSource(NutritionSourceKind.ManualInput, DataQuality.Exact, "Ручной ввод пользователя"),
+            "12345678");
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
+        ProductCatalog catalog = new ProductCatalog(context, TestUsers.OwnerId);
         await catalog.AddAsync(localProduct);
         StubExternalProductProvider provider = new StubExternalProductProvider(null);
         ProductLookupService service = new ProductLookupService(catalog, provider);
@@ -38,7 +42,7 @@ public sealed class ProductLookupServiceTests
             externalProduct);
 
         await using NutriFlowDbContext firstContext = database.CreateContext();
-        LocalProductCatalog firstCatalog = new LocalProductCatalog(firstContext, TestUsers.OwnerId);
+        ProductCatalog firstCatalog = new ProductCatalog(firstContext, TestUsers.OwnerId);
         ProductLookupService firstService = new ProductLookupService(
             firstCatalog,
             provider);
@@ -50,7 +54,7 @@ public sealed class ProductLookupServiceTests
         Assert.Equal(1, provider.CallCount);
 
         await using NutriFlowDbContext secondContext = database.CreateContext();
-        LocalProductCatalog secondCatalog = new LocalProductCatalog(secondContext, TestUsers.OwnerId);
+        ProductCatalog secondCatalog = new ProductCatalog(secondContext, TestUsers.OwnerId);
         ProductLookupService secondService = new ProductLookupService(
             secondCatalog,
             provider);
@@ -69,7 +73,7 @@ public sealed class ProductLookupServiceTests
         await database.MigrateAsync();
 
         await using NutriFlowDbContext context = database.CreateContext();
-        LocalProductCatalog catalog = new LocalProductCatalog(context, TestUsers.OwnerId);
+        ProductCatalog catalog = new ProductCatalog(context, TestUsers.OwnerId);
         StubExternalProductProvider provider = new StubExternalProductProvider(null);
         ProductLookupService service = new ProductLookupService(catalog, provider);
 

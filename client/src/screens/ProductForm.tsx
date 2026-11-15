@@ -1,14 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { addProduct, refreshProducts, type Product } from "../api/catalog";
-import { ApiException } from "../api/errors";
 import { addLabelProduct, type LabelDraft } from "../api/media";
 import { ActionButton } from "../components/Buttons";
 import { Notice } from "../components/Containers";
 import { LabelPhoto } from "../components/Photo";
 import { Field, SwitchRow } from "../components/Fields";
 import { FormPage } from "../components/FormPage";
-import { BodyText, Overline } from "../components/Text";
+import { BodyText, Caption, Overline } from "../components/Text";
 import * as catalogText from "../lib/catalogText";
 import * as labelText from "../lib/labelText";
 import * as nutritionText from "../lib/nutritionText";
@@ -27,7 +26,6 @@ const nutrients: readonly { key: NutrientKey; label: string; error: string }[] =
   { key: "carbs", label: "Углеводы, г", error: "Введите углеводы, например 21,3 или 0." },
 ];
 
-const duplicate = "Продукт с таким названием уже есть. Выберите другое название, например добавьте марку.";
 
 // a catalog product typed in from the package or checked against a photo of its label (ProductForm of the blazor client)
 export function ProductForm({
@@ -108,9 +106,7 @@ export function ProductForm({
       return;
     }
 
-    const outcome = { exists: false };
     await runner.run(async () => {
-      let product: Product;
       const typed = {
         name: trimmed,
         calories: numbers.calories ?? 0,
@@ -119,26 +115,16 @@ export function ProductForm({
         carbohydratesGrams: numbers.carbs ?? 0,
         barcode: code === "" ? null : code,
       };
-      try {
-        product =
-          draft === null
-            ? await addProduct({ ...typed, isEstimated: estimated })
-            : await addLabelProduct({ ...typed, photoReference: draft.photoReference });
-      } catch (error) {
-        // the same product is in the catalog already: the field says what to change, not a dialog
-        if (error instanceof ApiException && error.code === "product_exists") {
-          outcome.exists = true;
-          return;
-        }
-        throw error;
-      }
+      // the shared catalog merges a product it already has without a word: the user simply finds it in the list
+      const product: Product =
+        draft === null
+          ? await addProduct({ ...typed, isEstimated: estimated })
+          : await addLabelProduct({ ...typed, photoReference: draft.photoReference });
 
       void refreshProducts(client);
       onClose();
       await onSaved(product);
     });
-
-    if (outcome.exists) showErrors({ name: duplicate });
   };
 
   return (
@@ -252,6 +238,7 @@ export function ProductForm({
           }}
         />
       )}
+      <Caption testId="product-shared-note">{catalogText.sharedNotice}</Caption>
     </FormPage>
   );
 }

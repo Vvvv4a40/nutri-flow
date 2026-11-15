@@ -371,9 +371,9 @@ public sealed class MealDraftEditApiTests
 
     private static async Task AddProductAsync(WebApplicationFactory<Program> factory, HttpClient client, string name)
     {
-        using HttpResponseMessage response = await client.PostAsJsonAsync("/api/products/manual",
+        using HttpResponseMessage response = await client.PostAsJsonAsync("/api/products",
             new CreateManualProductRequest(name, 100m, 10m, 4m, 6m, false));
-        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.Created);
+        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
     }
 
     private static async Task<MealSessionResponse> CreateSessionAsync(WebApplicationFactory<Program> factory, HttpClient client)

@@ -32,6 +32,18 @@ internal static class MealDraftEditEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        app.MapPut("/api/meal-sessions/{id:guid}/dishes/{index:int}/product", ChooseProductAsync)
+            .WithName("ChooseMealSessionProduct")
+            .WithSummary("Takes another catalog product of the same name for a line; the choice is kept for later meals.")
+            .WithTags("Meal sessions")
+            .Produces<MealSessionResponse>(StatusCodes.Status200OK)
+            .ProducesValidationProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
         app.MapPost("/api/meal-sessions/{id:guid}/estimate-missing", EstimateMissingAsync)
             .WithName("EstimateMissingNutrition")
             .RequireRateLimiting("external-services")
@@ -79,6 +91,27 @@ internal static class MealDraftEditEndpoints
         }
 
         return await ChangeAsync(id, () => edits.RemoveDishAsync(id, previewToken, index, cancellationToken));
+    }
+
+    private static async Task<IResult> ChooseProductAsync(
+        Guid id,
+        int index,
+        ChooseProductRequest? request,
+        [FromHeader(Name = "If-Match")] string? ifMatch,
+        MealDraftEditService edits,
+        CancellationToken cancellationToken)
+    {
+        if (ReadPreviewToken(ifMatch, out string previewToken) is { } error)
+        {
+            return error;
+        }
+
+        if (request?.ProductId is not int productId)
+        {
+            return ApiProblems.Invalid("productId", "The product to take is required.");
+        }
+
+        return await ChangeAsync(id, () => edits.ChooseProductAsync(id, previewToken, index, productId, cancellationToken));
     }
 
     private static IResult? ReadPreviewToken(string? ifMatch, out string previewToken)
@@ -135,7 +168,9 @@ internal static class MealDraftEditEndpoints
         catch (MealDraftEditException exception)
         {
             return ApiProblems.Problem(
-                exception.Code == "dish_not_found" ? StatusCodes.Status404NotFound : StatusCodes.Status409Conflict,
+                exception.Code is "dish_not_found" or "product_not_found"
+                    ? StatusCodes.Status404NotFound
+                    : StatusCodes.Status409Conflict,
                 exception.Code, "The calculation line cannot be changed.", exception.Message);
         }
         catch (ArgumentException exception)

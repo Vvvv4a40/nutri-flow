@@ -1,5 +1,7 @@
+import type { ReportReason } from "../api/catalog";
 import { ApiException } from "../api/errors";
 import type { components } from "../api/schema";
+import type { Tone } from "../components/cx";
 import { diaryDay } from "./captureText";
 import { plural } from "./diaryText";
 import { amount, kilocalories, spokenNutrition, quality, source, sourceName } from "./nutritionText";
@@ -57,16 +59,66 @@ export function per100Calories(calories: number, quality: string | null | undefi
   return `${quality === "Estimated" ? "≈ " : ""}${kilocalories(calories)}`;
 }
 
-export function productDescription(product: Product): string {
-  return `${product.name}. На 100 граммов: ${spokenNutrition(product)}. ${quality(product.dataQuality)}`;
+// before: what the screen says about the product first, for example that the calculation has it now
+export function productDescription(product: Product, before: readonly string[] = []): string {
+  const labels = [...before, ...productLabels(product).map(label => label.spoken)].map(text => `${text}. `).join("");
+  // unknown quality is said by its label already
+  const shownQuality = product.dataQuality === "Unknown" ? "" : `. ${quality(product.dataQuality)}`;
+  return `${product.name}. ${labels}На 100 граммов: ${spokenNutrition(product)}${shownQuality}`;
 }
+
+export type ProductLabel = { text: string; spoken: string; tone: Tone };
+
+// what the row says about where a product comes from; an estimate needs no label, its «≈» stands at the number.
+// unknown quality is a product someone typed without a photo of the label: nobody checked it
+export function productLabels(product: Product): ProductLabel[] {
+  const labels: ProductLabel[] = [];
+  if (product.isHidden) labels.push({ text: "скрыт", spoken: "Скрыт из общего поиска", tone: "danger" });
+  if (product.isPersonalVersion) labels.push({ text: "ваша версия", spoken: "Ваша версия", tone: "accent" });
+  else if (product.addedByOtherUser) labels.push({ text: "от пользователя", spoken: "Добавил другой пользователь", tone: "muted" });
+  if (product.dataQuality === "Unknown") labels.push({ text: "не проверено", spoken: "Не проверено", tone: "muted" });
+  return labels;
+}
+
+export const hiddenNotice =
+  "Другие пользователи не видят этот продукт: на него пожаловались или его скрыл администратор. Вы видите его, потому что добавляли его сами.";
+export const personalVersionNotice =
+  "Это ваша версия продукта с этим штрихкодом: в общей базе у него другие значения. Её видите только вы.";
+export const sharedNotice = "Продукт увидят другие пользователи, без вашего имени. Фото этикетки останется только у вас.";
+
+// only a public page is worth showing: a photo of someone's label stays with its author, an own photo has no address
+export function sourceLink(product: { sourceReference: string | null }): string | null {
+  const reference = product.sourceReference?.trim() ?? "";
+  return /^https?:\/\//i.test(reference) ? reference : null;
+}
+
+export const reportReasons: readonly { reason: ReportReason; text: string }[] = [
+  { reason: "WrongNutrition", text: "Неверные КБЖУ" },
+  { reason: "NotFood", text: "Не продукт" },
+  { reason: "Duplicate", text: "Дубль" },
+];
+
+export const reportTitle = "Что не так с продуктом?";
+export const reportAccepted = "Спасибо, мы проверим этот продукт.";
+
+// a personal version is the user's own numbers, there is nobody to tell
+export function canReport(product: Product): boolean {
+  return !product.isPersonalVersion && product.id !== null && product.id !== undefined;
+}
+
+export const chooseTitle = "Выбрать другой продукт";
+export const chooseExplanation =
+  "В общей базе несколько продуктов с этим названием. Выбранный будет подставляться и в следующие записи.";
 
 export function dishDescription(dish: SavedDish): string {
   return `${dish.name}. На 100 граммов: ${spokenNutrition(dish.nutritionPer100Grams)}. ${quality(dish.nutritionQuality)}`;
 }
 
+export const noOwnProducts =
+  "Здесь появятся продукты, которые вы добавили или записывали. Найдите продукт в общей базе по названию или добавьте свой.";
+
 export function nothingFound(query: string): string {
-  return `В каталоге нет «${query}». Добавьте продукт вручную или по штрихкоду.`;
+  return `В общей базе нет «${query}». Добавьте продукт вручную или по штрихкоду.`;
 }
 
 export function mealDay(date: string, today: string): string {

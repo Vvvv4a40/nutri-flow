@@ -4,6 +4,7 @@ import { Badge, Card, Expander, QualityBadge } from "../components/Containers";
 import { MacroLine, NutritionBlock } from "../components/Nutrition";
 import { BodyText, Caption, Headline, SectionHeader } from "../components/Text";
 import * as captureText from "../lib/captureText";
+import * as catalogText from "../lib/catalogText";
 import * as nutritionText from "../lib/nutritionText";
 
 type Dish = components["schemas"]["DishPreviewResponse"];
@@ -87,8 +88,8 @@ export function DishPreview({ dish }: { dish: Dish }) {
                   <span aria-hidden="true">На 100 г: {nutritionText.nutrition(product)}</span>
                   <span className="nf-visually-hidden">На 100 граммов: {nutritionText.spokenNutrition(product)}</span>
                 </p>
-                {product.sourceReference !== null && product.sourceReference.trim() !== "" && (
-                  <Caption className="nf-break-all">{product.sourceReference}</Caption>
+                {catalogText.sourceLink(product) !== null && (
+                  <Caption className="nf-break-all">{catalogText.sourceLink(product)}</Caption>
                 )}
               </div>
             ))}

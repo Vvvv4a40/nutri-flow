@@ -11,22 +11,20 @@ internal static class ProductEndpoints
 
     public static void MapProductEndpoints(this WebApplication app)
     {
-        app.MapPost("/api/products/manual", CreateManualProductAsync)
-            .WithName("CreateManualProduct")
-            .WithSummary("Stores manually entered nutrition values in the local catalog.")
+        app.MapPost("/api/products", CreateManualProductAsync)
+            .WithName("CreateProduct")
+            .WithSummary("Adds typed nutrition to the shared catalog; a product that is already there is merged silently.")
             .WithTags("Products")
-            .Produces<ProductResponse>(StatusCodes.Status201Created)
+            .Produces<ProductResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
 
         app.MapPost("/api/products/from-label", CreateLabelProductAsync)
             .WithName("CreateLabelProduct")
-            .WithSummary("Stores reviewed per-100-gram values from a saved label photo.")
+            .WithSummary("Adds reviewed per-100-gram values from a saved label photo to the shared catalog.")
             .WithTags("Products")
-            .Produces<ProductResponse>(StatusCodes.Status201Created)
+            .Produces<ProductResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
 
         app.MapPost("/api/products/aliases", AddProductAliasAsync)
@@ -38,17 +36,33 @@ internal static class ProductEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
 
-        app.MapGet("/api/products", FindLocalProductsAsync)
-            .WithName("FindLocalProducts")
-            .WithSummary("Finds products by an exact name, or searches names and barcodes by q.")
+        app.MapGet("/api/products", FindProductsAsync)
+            .WithName("FindProducts")
+            .WithSummary("Searches the shared catalog by q, or lists every product the user may mean by an exact name.")
             .WithTags("Products")
             .Produces<List<ProductResponse>>(StatusCodes.Status200OK)
             .ProducesValidationProblem(StatusCodes.Status400BadRequest);
 
+        app.MapGet("/api/products/mine", GetMyProductsAsync)
+            .WithName("GetMyProducts")
+            .WithSummary("Lists the products the user ate recently and the products the user added.")
+            .WithTags("Products")
+            .Produces<MyProductsResponse>(StatusCodes.Status200OK);
+
+        app.MapPost("/api/products/{id:int}/reports", ReportProductAsync)
+            .WithName("ReportProduct")
+            .WithSummary("Reports a wrong shared product: WrongNutrition, NotFood or Duplicate.")
+            .WithTags("Products")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
         app.MapGet("/api/products/barcode/{barcode}", FindProductByBarcodeAsync)
             .WithName("FindProductByBarcode")
             .RequireRateLimiting("external-services")
-            .WithSummary("Finds a product locally or retrieves and caches it from Open Food Facts.")
+            .WithSummary("Finds a product in the catalog or retrieves and shares it from Open Food Facts.")
             .WithTags("Products")
             .Produces<ProductResponse>(StatusCodes.Status200OK)
             .ProducesValidationProblem(StatusCodes.Status400BadRequest)
@@ -61,7 +75,7 @@ internal static class ProductEndpoints
 
     private static async Task<IResult> CreateManualProductAsync(
         CreateManualProductRequest? request,
-        LocalProductCatalog catalog,
+        ProductCatalog catalog,
         CancellationToken cancellationToken)
     {
         if (request is null)
@@ -86,27 +100,14 @@ internal static class ProductEndpoints
                 request.IsEstimated.Value
                     ? DataQuality.Estimated
                     : DataQuality.Exact,
-                "Manual input through NutriFlow API");
+                "Ручной ввод пользователя");
             Product product = new Product(
                 request.Name!,
                 nutrition,
                 source,
                 request.Barcode);
 
-            StoredProduct? added = await catalog.AddStoredAsync(product, cancellationToken);
-
-            if (added is null)
-            {
-                return ApiProblems.Problem(
-                    StatusCodes.Status409Conflict,
-                    "product_exists",
-                    "The product already exists.",
-                    "A matching product already exists, or this barcode has data of equal or better quality.");
-            }
-
-            string location =
-                $"/api/products?name={Uri.EscapeDataString(product.Name)}";
-            return Results.Created(location, ResponseMapper.ToProductResponse(added));
+            return Results.Ok(ResponseMapper.ToProductResponse(await catalog.AddAsync(product, cancellationToken)));
         }
         catch (ArgumentException exception)
         {
@@ -116,7 +117,7 @@ internal static class ProductEndpoints
 
     private static async Task<IResult> CreateLabelProductAsync(
         CreateLabelProductRequest? request,
-        LocalProductCatalog catalog,
+        ProductCatalog catalog,
         LabelPhotoStore photoStore,
         CancellationToken cancellationToken)
     {
@@ -154,20 +155,8 @@ internal static class ProductEndpoints
                 nutrition,
                 source,
                 request.Barcode);
-            StoredProduct? added = await catalog.AddStoredAsync(product, cancellationToken);
 
-            if (added is null)
-            {
-                return ApiProblems.Problem(
-                    StatusCodes.Status409Conflict,
-                    "product_exists",
-                    "The product already exists.",
-                    "A matching product already exists, or this barcode has data of equal or better quality.");
-            }
-
-            string location =
-                $"/api/products?name={Uri.EscapeDataString(product.Name)}";
-            return Results.Created(location, ResponseMapper.ToProductResponse(added));
+            return Results.Ok(ResponseMapper.ToProductResponse(await catalog.AddAsync(product, cancellationToken)));
         }
         catch (ArgumentException exception)
         {
@@ -227,7 +216,7 @@ internal static class ProductEndpoints
 
     private static async Task<IResult> AddProductAliasAsync(
         AddProductAliasRequest? request,
-        LocalProductCatalog catalog,
+        ProductCatalog catalog,
         CancellationToken cancellationToken)
     {
         if (request is null)
@@ -260,18 +249,23 @@ internal static class ProductEndpoints
         }
     }
 
-    private static async Task<IResult> FindLocalProductsAsync(
+    private static async Task<IResult> FindProductsAsync(
         string? name,
         string? q,
         int? limit,
-        LocalProductCatalog catalog,
+        ProductCatalog catalog,
         CancellationToken cancellationToken)
     {
         try
         {
+            if (name is null && string.IsNullOrWhiteSpace(q))
+            {
+                return ApiProblems.Invalid("q", "Give q to search, or name to list the products of one name.");
+            }
+
             IReadOnlyList<StoredProduct> products = name is not null
                 ? await catalog.FindStoredByNameAsync(name, cancellationToken)
-                : await catalog.SearchStoredAsync(q, limit ?? DefaultSearchLimit, cancellationToken);
+                : await catalog.SearchStoredAsync(q!, limit ?? DefaultSearchLimit, cancellationToken);
             List<ProductResponse> response = products
                 .Select(product => ResponseMapper.ToProductResponse(product))
                 .ToList();
@@ -282,6 +276,44 @@ internal static class ProductEndpoints
         {
             return InvalidProduct(exception.Message);
         }
+    }
+
+    private static async Task<IResult> GetMyProductsAsync(ProductCatalog catalog, CancellationToken cancellationToken)
+    {
+        MyProducts mine = await catalog.GetMineAsync(cancellationToken);
+        return Results.Ok(new MyProductsResponse(
+            mine.Recent.Select(ResponseMapper.ToProductResponse).ToList(),
+            mine.Added.Select(ResponseMapper.ToProductResponse).ToList()));
+    }
+
+    private static async Task<IResult> ReportProductAsync(
+        int id,
+        ProductReportRequest? request,
+        ProductCatalog catalog,
+        CancellationToken cancellationToken)
+    {
+        if (request?.Reason is not { } text ||
+            !Enum.TryParse(text, ignoreCase: false, out ProductReportReason reason) ||
+            !Enum.IsDefined(reason) || int.TryParse(text, out _))
+        {
+            return ApiProblems.Invalid("reason", "The reason must be WrongNutrition, NotFood or Duplicate.");
+        }
+
+        return await catalog.ReportAsync(id, reason, cancellationToken) switch
+        {
+            // a repeated report changes nothing and is not an error for the person who sends it
+            ProductReportResult.Accepted or ProductReportResult.AlreadyReported => Results.NoContent(),
+            ProductReportResult.DailyLimitReached => ApiProblems.Problem(
+                StatusCodes.Status429TooManyRequests,
+                "report_limit",
+                "Too many reports today.",
+                "На сегодня жалоб достаточно. Попробуйте завтра."),
+            _ => ApiProblems.Problem(
+                StatusCodes.Status404NotFound,
+                "product_not_found",
+                "Product not found.",
+                "Этого продукта уже нет в общей базе.")
+        };
     }
 
     private static IResult InvalidProduct(string message)

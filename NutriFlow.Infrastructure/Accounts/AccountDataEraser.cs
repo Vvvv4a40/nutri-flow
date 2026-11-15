@@ -1,11 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Persistence;
 
 namespace NutriFlow.Infrastructure.Accounts;
 
-// foreign keys to the user are Restrict, so the order is spelled out here and runs in one transaction;
-// shared catalog products have no author yet and stay as they are
+// foreign keys to the user are Restrict, so the order is spelled out here and runs in one transaction.
+// Shared products the user added stay in the catalog without an author; personal versions go with the account
 public sealed class AccountDataEraser
 {
     private readonly NutriFlowDbContext _dbContext;
@@ -67,9 +68,30 @@ public sealed class AccountDataEraser
         await _dbContext.ProductAliases
             .Where(alias => alias.UserId == userId)
             .ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.UserProducts
+            .Where(link => link.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.ProductReports
+            .Where(report => report.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.ProductDisagreements
+            .Where(disagreement => disagreement.UserId == userId)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(disagreement => disagreement.UserId, (Guid?)null),
+                cancellationToken);
         await _dbContext.Products
             .Where(product => product.UserId == userId)
             .ExecuteDeleteAsync(cancellationToken);
+        // the label photo is deleted with the account, so a shared product read from it keeps no link to the file
+        await _dbContext.Products
+            .Where(product => product.CreatedByUserId == userId)
+            .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(product => product.CreatedByUserId, (Guid?)null)
+                    .SetProperty(
+                        product => product.SourceReference,
+                        product => product.SourceKind == NutritionSourceKind.LabelPhoto
+                            ? ProductCatalog.PrivatePhotoReference
+                            : product.SourceReference),
+                cancellationToken);
 
         List<string> photoFiles = await _dbContext.LabelPhotos
             .Where(photo => photo.UserId == userId)

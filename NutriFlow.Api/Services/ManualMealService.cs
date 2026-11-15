@@ -6,7 +6,7 @@ namespace NutriFlow.Api.Services;
 // calculations entered by hand: a product or a saved dish picked from the lists, or a dish put together from products.
 // The client sends only the id of what was picked, its nutrition comes from the catalog
 public sealed class ManualMealService(
-    LocalProductCatalog catalog,
+    ProductCatalog catalog,
     MealPreviewBuilder previewBuilder,
     MealSessionStore sessions,
     DailyDiaryStore diary,

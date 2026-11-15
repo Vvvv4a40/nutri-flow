@@ -15,7 +15,41 @@ import { ProductRow } from "./ProductParts";
 import { ProductPortionForm } from "./ProductPortionForm";
 import { useProductSearch } from "./useProductSearch";
 
-// the catalog: live search, ways to add a product and a portion of the chosen one
+function ProductList({
+  title,
+  products,
+  testId,
+  countTestId,
+  onChoose,
+}: {
+  title: string;
+  products: readonly Product[];
+  testId: string;
+  countTestId: string;
+  onChoose: (product: Product) => void;
+}) {
+  return (
+    <>
+      <SectionHeader title={title} detail={catalogText.products(products.length)} detailTestId={countTestId} />
+      <RowList testId={testId}>
+        {products.map(product => (
+          <ProductRow
+            key={String(product.id)}
+            product={product}
+            hint="Добавить порцию в дневник"
+            testId="product-row"
+            onClick={() => {
+              onChoose(product);
+            }}
+          />
+        ))}
+      </RowList>
+    </>
+  );
+}
+
+// the catalog: the own products without a query, the whole shared catalog with one, ways to add a product and
+// a portion of the chosen one
 export function ProductsScreen({
   capture,
   date,
@@ -58,7 +92,7 @@ export function ProductsScreen({
       <Field
         ref={searchField}
         accessibleLabel="Поиск продукта по названию"
-        placeholder="Найти продукт"
+        placeholder="Найти в общей базе"
         maxLength={200}
         enterKeyHint="search"
         testId="product-search"
@@ -139,27 +173,33 @@ export function ProductsScreen({
       ) : products.length === 0 ? (
         <EmptyState
           icon="products"
-          title="Нет продуктов"
-          message="Добавьте продукт вручную, по фото этикетки или по штрихкоду."
+          title="Пока нет своих продуктов"
+          message={catalogText.noOwnProducts}
           testId="product-catalog-empty"
         />
-      ) : (
+      ) : search.sections !== null ? (
         <>
-          <SectionHeader title="Каталог" detail={catalogText.products(products.length)} detailTestId="product-results-count" />
-          <RowList testId="product-results">
-            {products.map(product => (
-              <ProductRow
-                key={String(product.id)}
-                product={product}
-                hint="Добавить порцию в дневник"
-                testId="product-row"
-                onClick={() => {
-                  setPortion(product);
-                }}
-              />
-            ))}
-          </RowList>
+          {search.sections.recent.length > 0 && (
+            <ProductList
+              title="Недавние"
+              products={search.sections.recent}
+              testId="product-recent"
+              countTestId="product-recent-count"
+              onChoose={setPortion}
+            />
+          )}
+          {search.sections.added.length > 0 && (
+            <ProductList title="Мои" products={search.sections.added} testId="product-mine" countTestId="product-mine-count" onChoose={setPortion} />
+          )}
         </>
+      ) : (
+        <ProductList
+          title="Общая база"
+          products={products}
+          testId="product-results"
+          countTestId="product-results-count"
+          onChoose={setPortion}
+        />
       )}
 
       {portion !== null && (
