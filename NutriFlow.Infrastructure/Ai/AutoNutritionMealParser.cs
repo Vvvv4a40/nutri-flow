@@ -9,7 +9,8 @@ public sealed class AutoNutritionMealParser(
     IMealParser inner,
     ProductCatalog catalog,
     SavedDishStore dishes,
-    INutritionEstimator estimator) : IMealParser
+    INutritionEstimator estimator,
+    int maximumEstimatedFoods) : IMealParser
 {
     public const string SourceName = "Оценка AI";
     public const string SourceReference = ProductCatalog.EstimateReference;
@@ -24,7 +25,7 @@ public sealed class AutoNutritionMealParser(
 
         try
         {
-            await AddEstimatesAsync(catalog, dishes, estimator, draft, cancellationToken);
+            await AddEstimatesAsync(catalog, dishes, estimator, draft, maximumEstimatedFoods, cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or InvalidDataException or
             TaskCanceledException && !cancellationToken.IsCancellationRequested)
@@ -35,9 +36,12 @@ public sealed class AutoNutritionMealParser(
         return draft;
     }
 
+    // one estimate is one request with a list of names, so the list is cut: the rest stays without nutrition and the
+    // screen offers to look again, by when the first foods are already in the catalog
     public static async Task AddEstimatesAsync(ProductCatalog catalog, SavedDishStore dishes, INutritionEstimator estimator,
-        MealDraft draft, CancellationToken cancellationToken)
+        MealDraft draft, int maximumFoods, CancellationToken cancellationToken)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximumFoods, 1);
         List<string> missing = [];
         foreach (string name in draft.Dishes.SelectMany(dish => dish.Ingredients).Select(ingredient => ingredient.ProductName)
                      .Distinct(StringComparer.CurrentCultureIgnoreCase))
@@ -46,6 +50,10 @@ public sealed class AutoNutritionMealParser(
                 await dishes.FindByNameAsync(name, cancellationToken) is null)
             {
                 missing.Add(name);
+                if (missing.Count == maximumFoods)
+                {
+                    break;
+                }
             }
         }
 

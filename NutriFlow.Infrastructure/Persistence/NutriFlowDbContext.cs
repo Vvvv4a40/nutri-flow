@@ -26,6 +26,8 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
     internal DbSet<SavedDishRecord> SavedDishes => Set<SavedDishRecord>();
     internal DbSet<InviteRecord> Invites => Set<InviteRecord>();
     internal DbSet<UserSettingsRecord> UserSettings => Set<UserSettingsRecord>();
+    internal DbSet<AiUsageRecord> AiUsage => Set<AiUsageRecord>();
+    internal DbSet<UserAiKeyRecord> UserAiKeys => Set<UserAiKeyRecord>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -66,6 +68,30 @@ public sealed class NutriFlowDbContext : IdentityUserContext<AppUser, Guid>
             entity.HasOne<AppUser>()
                 .WithOne()
                 .HasForeignKey<UserSettingsRecord>(settings => settings.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AiUsageRecord>(entity =>
+        {
+            entity.ToTable("AiUsage");
+            entity.HasKey(usage => new { usage.UserId, usage.Day, usage.Kind });
+            entity.Property(usage => usage.Kind).HasConversion<int>();
+            entity.HasOne<AppUser>()
+                .WithMany()
+                .HasForeignKey(usage => usage.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(table => table.HasCheckConstraint("CK_AiUsage_Count", "\"Count\" >= 0"));
+        });
+
+        modelBuilder.Entity<UserAiKeyRecord>(entity =>
+        {
+            entity.ToTable("UserAiKeys");
+            entity.HasKey(key => key.UserId);
+            entity.Property(key => key.EncryptedKey).IsRequired();
+            entity.Property(key => key.Last4).HasMaxLength(4).IsRequired();
+            entity.HasOne<AppUser>()
+                .WithOne()
+                .HasForeignKey<UserAiKeyRecord>(key => key.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

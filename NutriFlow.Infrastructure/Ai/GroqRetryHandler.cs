@@ -27,7 +27,9 @@ public sealed partial class GroqRetryHandler(
             {
                 response = await inner.SendAsync(Copy(request), HttpCompletionOption.ResponseContentRead, cancellationToken);
             }
-            catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException &&
+            // a rejected key or a full queue does not pass in a few seconds
+            catch (Exception exception) when (exception is (HttpRequestException or TaskCanceledException) and
+                    not (AiKeyRejectedException or AiBusyException) &&
                 !cancellationToken.IsCancellationRequested && failures < FailureDelays.Length)
             {
                 await delay(FailureDelays[failures++], cancellationToken);

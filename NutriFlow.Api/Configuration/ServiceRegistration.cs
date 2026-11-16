@@ -1,13 +1,16 @@
 using System.Globalization;
+using System.Security.Claims;
 using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.EntityFrameworkCore;
 using NutriFlow.Api.Endpoints;
 using NutriFlow.Api.Services;
 using NutriFlow.Api.Services.Accounts;
+using NutriFlow.Api.Services.Ai;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
 using NutriFlow.Infrastructure.Ai;
@@ -20,8 +23,11 @@ namespace NutriFlow.Api.Configuration;
 
 internal static class ServiceRegistration
 {
+    public const string ExternalServicesRateLimitPolicy = "external-services";
+
     public static string AddNutriFlowServices(this WebApplicationBuilder builder)
     {
+        AiQuotaSettings quotaSettings = ConfigureAiQuota(builder);
         string aiProvider = ConfigureAiProvider(builder);
         // a number in a request body must be a JSON number: the default also accepts "12.5", and the schema then says number or string
         builder.Services.ConfigureHttpJsonOptions(options =>
@@ -37,14 +43,14 @@ internal static class ServiceRegistration
                 "database",
                 tags: new[] { "ready" },
                 timeout: TimeSpan.FromSeconds(5));
-        ConfigureRateLimiting(builder);
+        ConfigureRateLimiting(builder, quotaSettings);
         ConfigureStorage(builder);
         builder.AddNutriFlowAccounts();
         ConfigureExternalProducts(builder);
         return aiProvider;
     }
 
-    private static void ConfigureRateLimiting(WebApplicationBuilder builder)
+    private static void ConfigureRateLimiting(WebApplicationBuilder builder, AiQuotaSettings quotaSettings)
     {
         int authPermitLimit = builder.Configuration.GetValue("Auth:RateLimit:PermitLimit", 10);
         TimeSpan authWindow = TimeSpan.FromSeconds(
@@ -70,13 +76,17 @@ internal static class ServiceRegistration
                         detail: "Wait before sending this request again.")
                     .ExecuteAsync(context.HttpContext);
             };
+            // per account, not per address: people behind one mobile carrier share an address, and one account
+            // must not get more by switching networks. The endpoints require a user, the address is only a fallback
             options.AddPolicy(
-                "external-services",
+                ExternalServicesRateLimitPolicy,
                 context => RateLimitPartition.GetFixedWindowLimiter(
-                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    context.User.FindFirstValue(ClaimTypes.NameIdentifier) is { } userId
+                        ? $"user:{userId}"
+                        : $"address:{context.Connection.RemoteIpAddress}",
                     _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 12,
+                        PermitLimit = quotaSettings.RequestsPerMinute,
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0,
                         AutoReplenishment = true
@@ -173,6 +183,25 @@ internal static class ServiceRegistration
             });
     }
 
+    private static AiQuotaSettings ConfigureAiQuota(WebApplicationBuilder builder)
+    {
+        AiQuotaSettings settings = builder.Configuration.GetSection("Ai:Quota").Get<AiQuotaSettings>() ?? new();
+        settings.Validate();
+        builder.Services.AddSingleton(settings);
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<SharedAiGate>();
+        builder.Services.AddSingleton<UserAiKeyProtector>();
+        builder.Services.AddScoped(serviceProvider => new AiUsageStore(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
+        builder.Services.AddScoped(serviceProvider => new UserAiKeyStore(
+            serviceProvider.GetRequiredService<NutriFlowDbContext>(),
+            serviceProvider.GetRequiredService<CurrentUser>().Id));
+        builder.Services.AddScoped<AiAccess>();
+        builder.Services.AddScoped<AiQuota>();
+        return settings;
+    }
+
     private static string ConfigureAiProvider(WebApplicationBuilder builder)
     {
         string? configuredAiProvider = builder.Configuration["Ai:Provider"];
@@ -185,13 +214,19 @@ internal static class ServiceRegistration
 
         if (configuredAiProvider.Equals("Fake", StringComparison.OrdinalIgnoreCase))
         {
-            builder.Services.AddSingleton<IMealParser, FakeMealParser>();
+            builder.Services.AddSingleton<FakeMealParser>();
+            // the fake parser counts against the limits too, so they can be checked without groq
+            builder.Services.AddScoped<IMealParser>(serviceProvider => new LimitedMealParser(
+                serviceProvider.GetRequiredService<FakeMealParser>(),
+                serviceProvider.GetRequiredService<AiQuota>()));
             builder.Services.AddSingleton<INutritionEstimator,
                 UnavailableNutritionEstimator>();
-            builder.Services.AddSingleton<INutritionLabelReader,
-                UnavailableNutritionLabelReader>();
-            builder.Services.AddSingleton<ISpeechTranscriber,
-                UnavailableSpeechTranscriber>();
+            builder.Services.AddScoped<INutritionLabelReader>(serviceProvider => new LimitedNutritionLabelReader(
+                new UnavailableNutritionLabelReader(),
+                serviceProvider.GetRequiredService<AiQuota>()));
+            builder.Services.AddScoped<ISpeechTranscriber>(serviceProvider => new LimitedSpeechTranscriber(
+                new UnavailableSpeechTranscriber(),
+                serviceProvider.GetRequiredService<AiQuota>()));
             return "Fake";
         }
 
@@ -234,19 +269,24 @@ internal static class ServiceRegistration
         string? speechLanguage =
             builder.Configuration["Ai:Groq:SpeechLanguage"];
 
+        // no key on the transport: each request carries the shared key or the user's own one (GroqKeyHandler)
         builder.Services.AddHttpClient(
             GroqClients.TransportName,
             client =>
             {
                 client.BaseAddress = groqBaseAddress;
                 client.Timeout = TimeSpan.FromSeconds(45);
-                client.DefaultRequestHeaders.Authorization =
-                    new AuthenticationHeaderValue("Bearer", apiKey);
             });
+        builder.Services.AddScoped(serviceProvider => new GroqKeyVerifier(
+            serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(GroqClients.TransportName)));
         builder.Services.AddScoped(serviceProvider => new GroqClients(
             serviceProvider.GetRequiredService<IHttpClientFactory>(),
             groqBaseAddress,
-            serviceProvider.GetService<GroqRetryDelay>()));
+            serviceProvider.GetService<GroqRetryDelay>(),
+            new GroqKeys(
+                serviceProvider.GetRequiredService<AiAccess>(),
+                apiKey,
+                serviceProvider.GetRequiredService<SharedAiGate>())));
         builder.Services.AddScoped(serviceProvider =>
         {
             GroqClients clients = serviceProvider.GetRequiredService<GroqClients>();
@@ -257,20 +297,27 @@ internal static class ServiceRegistration
         builder.Services.AddScoped<IMealParser>(serviceProvider =>
         {
             ProductCatalog catalog = serviceProvider.GetRequiredService<ProductCatalog>();
-            return new AutoNutritionMealParser(
-                new CatalogAwareMealParser(serviceProvider.GetRequiredService<GroqTextChain>(), catalog),
-                catalog,
-                serviceProvider.GetRequiredService<SavedDishStore>(),
-                serviceProvider.GetRequiredService<INutritionEstimator>());
+            return new LimitedMealParser(
+                new AutoNutritionMealParser(
+                    new CatalogAwareMealParser(serviceProvider.GetRequiredService<GroqTextChain>(), catalog),
+                    catalog,
+                    serviceProvider.GetRequiredService<SavedDishStore>(),
+                    serviceProvider.GetRequiredService<INutritionEstimator>(),
+                    serviceProvider.GetRequiredService<AiQuotaSettings>().MaxEstimatedFoods),
+                serviceProvider.GetRequiredService<AiQuota>());
         });
         builder.Services.AddScoped<INutritionLabelReader>(serviceProvider =>
-            new GroqNutritionLabelReader(
-                serviceProvider.GetRequiredService<GroqClients>().Waiting,
-                visionModel));
+            new LimitedNutritionLabelReader(
+                new GroqNutritionLabelReader(
+                    serviceProvider.GetRequiredService<GroqClients>().Waiting,
+                    visionModel),
+                serviceProvider.GetRequiredService<AiQuota>()));
         builder.Services.AddScoped<ISpeechTranscriber>(serviceProvider =>
-            new GroqSpeechTranscriber(
-                serviceProvider.GetRequiredService<GroqClients>().Waiting,
-                speechModel,
-                speechLanguage));
+            new LimitedSpeechTranscriber(
+                new GroqSpeechTranscriber(
+                    serviceProvider.GetRequiredService<GroqClients>().Waiting,
+                    speechModel,
+                    speechLanguage),
+                serviceProvider.GetRequiredService<AiQuota>()));
     }
 }

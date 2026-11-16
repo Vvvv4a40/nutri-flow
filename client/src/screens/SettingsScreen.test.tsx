@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
 import { ThemeState } from "../lib/themeState";
 import { AppUpdates, type UpdateEnvironment } from "../platform/appUpdates";
@@ -11,7 +11,26 @@ import { SettingsScreen, installHint, versionText } from "./SettingsScreen";
 import { UpdateBanner } from "./UpdateBanner";
 import { CaptureState, type CaptureStore, type InputDraft, type MealApi } from "../lib/captureState";
 
+// the recognition card reads its limits and key on every rendering of the settings; a test adds its own answers
+function stubFetch(answer: (url: string, init: RequestInit | undefined) => Response | undefined = () => undefined) {
+  const fetchMock = vi.fn<typeof fetch>((input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const own = answer(url, init);
+    if (own !== undefined) return Promise.resolve(own);
+    if (url === "/api/account/ai-usage") return Promise.resolve(Response.json({ usesPersonalKey: false, resetsAtUtc: "2026-11-15T21:00:00Z", items: [] }));
+    if (url === "/api/account/groq-key") return Promise.resolve(Response.json({ isAvailable: false, hasKey: false, last4: null, updatedAtUtc: null }));
+    return Promise.resolve(new Response(null, { status: 404 }));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 beforeEach(() => {
+  stubFetch();
   // jsdom has no modal dialogs; showModal only has to mark the dialog as open
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
     this.open = true;
@@ -75,11 +94,9 @@ describe("SettingsScreen account", () => {
   });
 
   test("deleting asks for the password and keeps the account after a wrong one", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(problem(400, "password_incorrect"))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
+    const deletions = [problem(400, "password_incorrect"), new Response(null, { status: 204 })];
+    const fetchMock = stubFetch(url => (url === "/api/account" ? deletions.shift() : undefined));
+    const accountCalls = () => fetchMock.mock.calls.filter(([url]) => url === "/api/account");
     const onDeleted = vi.fn();
     renderSettings(undefined, undefined, undefined, onDeleted);
 
@@ -89,7 +106,7 @@ describe("SettingsScreen account", () => {
     await waitFor(() => {
       expect(screen.getByText("Введите пароль.")).not.toBeNull();
     });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(accountCalls()).toHaveLength(0);
 
     fireEvent.change(screen.getByTestId("delete-account-password"), { target: { value: "wrong password" } });
     fireEvent.click(screen.getByTestId("delete-account-submit"));
@@ -103,11 +120,9 @@ describe("SettingsScreen account", () => {
     await waitFor(() => {
       expect(onDeleted).toHaveBeenCalledOnce();
     });
-    const [url, init] = fetchMock.mock.calls[1] ?? [];
-    expect(url).toBe("/api/account");
+    const [, init] = accountCalls()[1] ?? [];
     expect(init?.method).toBe("DELETE");
     expect(JSON.parse(init?.body as string)).toEqual({ password: "the right password" });
-    vi.unstubAllGlobals();
   });
 });
 
@@ -123,7 +138,7 @@ describe("SettingsScreen", () => {
   });
 
   test("the administration is offered only to an administrator and opens over the settings", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(Response.json({ reported: [], disagreements: [] }))));
+    stubFetch(url => (url.startsWith("/api/admin/") ? Response.json({ reported: [], disagreements: [] }) : undefined));
     renderSettings();
     expect(screen.queryByTestId("settings-admin")).toBeNull();
     cleanup();
@@ -133,7 +148,6 @@ describe("SettingsScreen", () => {
 
     expect(await screen.findByTestId("admin-review-empty")).not.toBeNull();
     expect(screen.getByTestId("admin-form")).not.toBeNull();
-    vi.unstubAllGlobals();
   });
 
   test("choosing a theme applies and saves it, and the choice is marked", async () => {

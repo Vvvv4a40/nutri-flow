@@ -1,3 +1,4 @@
+using NutriFlow.Api.Configuration;
 using Microsoft.AspNetCore.Mvc;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Api.Services;
@@ -46,11 +47,12 @@ internal static class MealDraftEditEndpoints
 
         app.MapPost("/api/meal-sessions/{id:guid}/estimate-missing", EstimateMissingAsync)
             .WithName("EstimateMissingNutrition")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Asks the AI provider for approximate nutrition of foods the catalog does not know.")
             .WithTags("Meal sessions")
             .Produces<MealSessionResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests)
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)

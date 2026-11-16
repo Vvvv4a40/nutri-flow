@@ -1507,6 +1507,30 @@
     align-self: center;
 }
 
+/* the part takes the focus when the button that had it is gone; it keeps the gaps of the page */
+.nf-ai-settings {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+}
+
+.nf-ai-settings:focus {
+    outline: none;
+}
+
+/* today's limits of the recognition: the rows of the diary macros, without the dots */
+.nf-ai-usage {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* an empty bar does not show that nothing is left, the number does */
+.nf-ai-usage__used-up {
+    color: var(--danger);
+    font-weight: var(--font-medium);
+}
+
 .nf-settings__version {
     margin-top: 12px;
     color: var(--subtle);

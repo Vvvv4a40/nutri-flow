@@ -1,3 +1,4 @@
+using NutriFlow.Api.Configuration;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi;
 using NutriFlow.Api.Contracts;
@@ -13,7 +14,7 @@ internal static class MealSessionEndpoints
     {
         app.MapPost("/api/meal-sessions", CreateMealSessionAsync)
             .WithName("CreateMealSession")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Creates a meal preview; an Idempotency-Key makes mobile retries safe.")
             .WithTags("Meal sessions")
             .Produces<MealSessionResponse>(StatusCodes.Status201Created)
@@ -36,7 +37,7 @@ internal static class MealSessionEndpoints
 
         app.MapPost("/api/meal-sessions/{id:guid}/messages", AddMealSessionMessageAsync)
             .WithName("AddMealSessionMessage")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Adds a clarification; an Idempotency-Key makes retries safe.")
             .WithTags("Meal sessions")
             .Produces<MealSessionResponse>(StatusCodes.Status200OK)

@@ -1,3 +1,4 @@
+using NutriFlow.Api.Configuration;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Ai;
@@ -12,7 +13,7 @@ internal static class MediaEndpoints
     {
         app.MapPost("/api/audio/transcribe", TranscribeSpeechAsync)
             .WithName("TranscribeSpeech")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Transcribes an audio upload into text for user review.")
             .WithTags("Audio")
             .DisableAntiforgery()
@@ -22,11 +23,12 @@ internal static class MediaEndpoints
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         app.MapPost("/api/labels/analyze", AnalyzeNutritionLabelAsync)
             .WithName("AnalyzeNutritionLabel")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Extracts a reviewable nutrition draft from a label photo.")
             .WithTags("Labels")
             .DisableAntiforgery()
@@ -35,6 +37,7 @@ internal static class MediaEndpoints
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
             .ProducesProblem(StatusCodes.Status504GatewayTimeout)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         app.MapGet("/api/label-photos/{fileName}", GetLabelPhotoAsync)
@@ -107,9 +110,9 @@ internal static class MediaEndpoints
                 statusCode: StatusCodes.Status502BadGateway,
                 title: "Speech transcription failed.");
         }
-        catch (GroqRateLimitException exception)
+        catch (Exception exception) when (ApiProblems.AiAccessFailure(exception, context) is { } failure)
         {
-            return ApiProblems.AiFailure(exception, context, cancellationToken)!;
+            return failure;
         }
         catch (HttpRequestException)
         {
@@ -198,9 +201,9 @@ internal static class MediaEndpoints
                 statusCode: StatusCodes.Status502BadGateway,
                 title: "Label analysis failed.");
         }
-        catch (GroqRateLimitException exception)
+        catch (Exception exception) when (ApiProblems.AiAccessFailure(exception, context) is { } failure)
         {
-            return ApiProblems.AiFailure(exception, context, cancellationToken)!;
+            return failure;
         }
         catch (HttpRequestException)
         {

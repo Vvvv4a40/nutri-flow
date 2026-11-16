@@ -29,6 +29,10 @@ public sealed class OpenApiContractTests
             "get /api/account/settings GetAccountSettings",
             "put /api/account/settings/theme SetAccountTheme",
             "put /api/account/settings/pending-meal-session SetPendingMealSession",
+            "get /api/account/ai-usage GetAiUsage",
+            "get /api/account/groq-key GetGroqKey",
+            "put /api/account/groq-key SetGroqKey",
+            "delete /api/account/groq-key DeleteGroqKey",
             "post /api/admin/invites CreateInvite",
             "get /api/admin/invites ListInvites",
             "post /api/admin/invites/{id}/disable DisableInvite",
@@ -236,11 +240,12 @@ public sealed class OpenApiContractTests
         AssertType(GetSchema(document, "IFormFile"), "string");
         Assert.Equal("binary", GetSchema(document, "IFormFile").GetProperty("format").GetString());
         JsonElement responses = operation.GetProperty("responses");
-        Assert.Equal(new[] { "200", "400", "429", "502", "503", "504" },
+        // 409: the user's own groq key was rejected or cannot be read
+        Assert.Equal(new[] { "200", "400", "409", "429", "502", "503", "504" },
             responses.EnumerateObject().Select(response => response.Name).Order());
         AssertReference(responses.GetProperty("200").GetProperty("content").GetProperty("application/json")
             .GetProperty("schema"), "NutritionLabelDraftResponse");
-        foreach (string status in new[] { "400", "429", "502", "503", "504" })
+        foreach (string status in new[] { "400", "409", "429", "502", "503", "504" })
         {
             AssertReference(responses.GetProperty(status).GetProperty("content").GetProperty("application/problem+json")
                 .GetProperty("schema"), status == "400" ? "HttpValidationProblemDetails" : "ProblemDetails");

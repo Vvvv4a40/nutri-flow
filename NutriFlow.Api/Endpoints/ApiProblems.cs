@@ -1,5 +1,6 @@
 using System.Globalization;
 using NutriFlow.Api.Services;
+using NutriFlow.Api.Services.Ai;
 using NutriFlow.Infrastructure.Ai;
 
 namespace NutriFlow.Api.Endpoints;
@@ -35,25 +36,69 @@ internal static class ApiProblems
             $"Meal session '{id}' was not found.");
     }
 
-    // what the ai provider did wrong, or null when the exception is not about it
-    public static IResult? AiFailure(Exception exception, HttpContext context, CancellationToken cancellationToken)
+    // limits and keys: the same answer whichever endpoint asked the provider; null when the exception is not about them
+    public static IResult? AiAccessFailure(Exception exception, HttpContext context)
     {
         switch (exception)
         {
-            case GroqRateLimitException limit:
-                if (limit.Wait is { } wait)
-                {
-                    context.Response.Headers.RetryAfter =
-                        Math.Max(1, Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-                }
-
+            case AiQuotaExceededException quota:
+                context.Response.Headers.RetryAfter = Seconds(quota.RetryAfter);
                 return Problem(
-                    StatusCodes.Status503ServiceUnavailable,
-                    "ai_rate_limited",
-                    "The AI provider limited the requests.",
-                    limit.Wait is { } seconds
-                        ? $"Сервис распознавания занят. Повторите через {Math.Max(1, Math.Ceiling(seconds.TotalSeconds)).ToString(CultureInfo.InvariantCulture)} с."
-                        : "Сервис распознавания занят. Повторите позже.");
+                    StatusCodes.Status429TooManyRequests,
+                    "ai_quota_exceeded",
+                    "The daily AI limit is used up.",
+                    "На сегодня лимит закончился, он обновится в полночь по Москве. Можно добавить продукт вручную " +
+                    "или указать свой ключ Groq в настройках.");
+            case AiKeyRejectedException:
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    "ai_key_rejected",
+                    "The AI provider rejected the user's own key.",
+                    "Groq не принял ваш ключ. Проверьте его или удалите, чтобы вернуться к общему лимиту.");
+            case AiKeyUnreadableException:
+                return Problem(
+                    StatusCodes.Status409Conflict,
+                    "ai_key_unreadable",
+                    "The saved AI key cannot be read.",
+                    "Сохранённый ключ Groq больше не читается. Укажите его заново в настройках или удалите.");
+            case AiBusyException busy:
+                return Busy(context, busy.RetryAfter);
+            case GroqRateLimitException limit:
+                return Busy(context, limit.Wait);
+            default:
+                return null;
+        }
+    }
+
+    private static IResult Busy(HttpContext context, TimeSpan? wait)
+    {
+        if (wait is { } known)
+        {
+            context.Response.Headers.RetryAfter = Seconds(known);
+        }
+
+        return Problem(
+            StatusCodes.Status503ServiceUnavailable,
+            "ai_rate_limited",
+            "The AI provider limited the requests.",
+            wait is { } seconds
+                ? $"Сервис распознавания занят. Повторите через {Seconds(seconds)} с."
+                : "Сервис распознавания занят. Повторите позже.");
+    }
+
+    private static string Seconds(TimeSpan wait) =>
+        Math.Max(1, Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+
+    // what the ai provider did wrong, or null when the exception is not about it
+    public static IResult? AiFailure(Exception exception, HttpContext context, CancellationToken cancellationToken)
+    {
+        if (AiAccessFailure(exception, context) is { } access)
+        {
+            return access;
+        }
+
+        switch (exception)
+        {
             case MealParserResponseException:
                 return Problem(
                     StatusCodes.Status502BadGateway,

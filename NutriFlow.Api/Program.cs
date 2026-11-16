@@ -26,6 +26,7 @@ app.MapGet(
 
 app.MapAuthEndpoints();
 app.MapAccountEndpoints();
+app.MapAiAccountEndpoints();
 app.MapAdminEndpoints();
 app.MapMealSessionEndpoints();
 app.MapManualMealEndpoints();

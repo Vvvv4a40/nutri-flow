@@ -1,3 +1,4 @@
+using NutriFlow.Api.Configuration;
 using NutriFlow.Api.Contracts;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
@@ -61,7 +62,7 @@ internal static class ProductEndpoints
 
         app.MapGet("/api/products/barcode/{barcode}", FindProductByBarcodeAsync)
             .WithName("FindProductByBarcode")
-            .RequireRateLimiting("external-services")
+            .RequireRateLimiting(ServiceRegistration.ExternalServicesRateLimitPolicy)
             .WithSummary("Finds a product in the catalog or retrieves and shares it from Open Food Facts.")
             .WithTags("Products")
             .Produces<ProductResponse>(StatusCodes.Status200OK)

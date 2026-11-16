@@ -22,6 +22,11 @@ function describeProblem(error: ApiException): string {
       : `Сервис распознавания занят. Повторите через ${error.retryAfterSeconds} с.`;
   }
 
+  // the limits and the own key say what to do next; the server sends the same text, this one stays if it does not
+  if (error.code === "ai_quota_exceeded") return aiQuotaExceeded;
+  if (error.code === "ai_key_rejected") return aiKeyRejected;
+  if (error.code === "ai_key_unreadable") return aiKeyUnreadable;
+
   // the sign-in screen takes over at once; the text is for the moment before it does
   if (error.code === "unauthorized") return "Войдите снова: вход устарел. Набранный текст сохранён.";
 
@@ -35,6 +40,13 @@ function describeProblem(error: ApiException): string {
   if (error.status >= 500) return "Сервер временно недоступен. Попробуйте через минуту.";
   return "Проверьте введённые данные и повторите.";
 }
+
+export const aiQuotaExceeded =
+  "На сегодня лимит закончился, он обновится в полночь по Москве. Можно добавить продукт вручную или указать свой ключ Groq в настройках.";
+
+export const aiKeyRejected = "Groq не принял ваш ключ. Проверьте его или удалите, чтобы вернуться к общему лимиту.";
+
+export const aiKeyUnreadable = "Сохранённый ключ Groq больше не читается. Укажите его заново в настройках или удалите.";
 
 function isRussian(text: string): boolean {
   return /[А-яЁё]/.test(text);

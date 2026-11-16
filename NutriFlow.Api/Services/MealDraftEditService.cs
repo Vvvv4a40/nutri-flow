@@ -1,4 +1,5 @@
 using NutriFlow.Api.Contracts;
+using NutriFlow.Api.Services.Ai;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure;
 using NutriFlow.Infrastructure.Ai;
@@ -12,7 +13,8 @@ public sealed class MealDraftEditService(
     MealSessionStore sessions,
     ProductCatalog catalog,
     SavedDishStore dishes,
-    INutritionEstimator estimator)
+    INutritionEstimator estimator,
+    AiQuotaSettings quotaSettings)
 {
     public async Task<MealSessionResponse?> SetDishWeightAsync(
         Guid sessionId, string previewToken, int dishIndex, decimal grams, CancellationToken cancellationToken = default)
@@ -90,7 +92,7 @@ public sealed class MealDraftEditService(
 
         try
         {
-            await AutoNutritionMealParser.AddEstimatesAsync(catalog, dishes, estimator, session.Draft, cancellationToken);
+            await AutoNutritionMealParser.AddEstimatesAsync(catalog, dishes, estimator, session.Draft, quotaSettings.MaxEstimatedFoods, cancellationToken);
         }
         catch (InvalidDataException exception)
         {

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NutriFlow.Api.Contracts;
+using NutriFlow.Api.Services.Ai;
 using NutriFlow.Domain;
 using NutriFlow.Infrastructure.Ai;
 using NutriFlow.Infrastructure.Audio;
@@ -75,7 +76,7 @@ public sealed class MealWorkflowApiTests
         Assert.False(capabilities.SupportsSpeechTranscription);
 
         await using AsyncServiceScope scope = factory.CreateOwnerScope();
-        Assert.IsType<UnavailableSpeechTranscriber>(
+        Assert.IsType<LimitedSpeechTranscriber>(
             scope.ServiceProvider.GetRequiredService<ISpeechTranscriber>());
     }
 
@@ -97,27 +98,24 @@ public sealed class MealWorkflowApiTests
         Assert.True(capabilities.SupportsSpeechTranscription);
 
         await using AsyncServiceScope scope = factory.CreateOwnerScope();
-        Assert.IsType<AutoNutritionMealParser>(
+        // the provider services sit behind the daily limits
+        Assert.IsType<LimitedMealParser>(
             scope.ServiceProvider.GetRequiredService<IMealParser>());
         Assert.IsType<ReserveNutritionEstimator>(
             scope.ServiceProvider.GetRequiredService<INutritionEstimator>());
-        Assert.IsType<GroqNutritionLabelReader>(
+        Assert.IsType<LimitedNutritionLabelReader>(
             scope.ServiceProvider.GetRequiredService<INutritionLabelReader>());
-        Assert.IsType<GroqSpeechTranscriber>(
+        Assert.IsType<LimitedSpeechTranscriber>(
             scope.ServiceProvider.GetRequiredService<ISpeechTranscriber>());
 
+        // the shared transport carries no key: each request gets the shared key or the user's own one
         IHttpClientFactory httpClientFactory =
             scope.ServiceProvider.GetRequiredService<IHttpClientFactory>();
         using HttpClient groqClient = httpClientFactory.CreateClient("Groq");
         Assert.Equal(
             new Uri("https://api.groq.test/openai/v1/"),
             groqClient.BaseAddress);
-        Assert.Equal(
-            "Bearer",
-            groqClient.DefaultRequestHeaders.Authorization?.Scheme);
-        Assert.Equal(
-            "test-key",
-            groqClient.DefaultRequestHeaders.Authorization?.Parameter);
+        Assert.Null(groqClient.DefaultRequestHeaders.Authorization);
     }
 
     [Theory]

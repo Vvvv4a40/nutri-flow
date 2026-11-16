@@ -10,6 +10,7 @@ import * as authText from "../lib/authText";
 import type { ThemeState } from "../lib/themeState";
 import { needsInstallHint, type InstallPrompt } from "../platform/installPrompt";
 import { useEmitter, useRunner } from "../ui/uiContext";
+import { AiSettings } from "./AiSettings";
 import { ThemePicker } from "./ThemePicker";
 
 // only an administrator opens it, so its code is loaded on the first opening
@@ -20,8 +21,8 @@ export const versionText = (version: string) => `Версия ${version} · ве
 export const installHint =
   "Чтобы установить NutriFlow, нажмите «Поделиться» в Safari и выберите «На экран «Домой»», затем откройте приложение с иконки.";
 
-// the account, the administration for an administrator, the theme and the installation of the app; the limits and
-// the own key of the recognition come later
+// the account, the administration for an administrator, the limits and the own key of the recognition, the theme and
+// the installation of the app
 export function SettingsScreen({
   themes,
   install,
@@ -95,6 +96,7 @@ export function SettingsScreen({
           </Card>
         </>
       )}
+      <AiSettings />
       <SectionHeader title="Тема" />
       <ThemePicker themes={themes} />
       {(install.canInstall || hint) && (

@@ -103,6 +103,12 @@ public sealed class AccountDataEraser
         await _dbContext.UserSettings
             .Where(settings => settings.UserId == userId)
             .ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.UserAiKeys
+            .Where(key => key.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.AiUsage
+            .Where(usage => usage.UserId == userId)
+            .ExecuteDeleteAsync(cancellationToken);
 
         // claims, logins and tokens follow the user by the cascade Identity configures
         await _dbContext.Users

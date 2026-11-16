@@ -87,6 +87,28 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("UserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.AiUsageRecord", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer");
+
+                    b.HasKey("UserId", "Day", "Kind");
+
+                    b.ToTable("AiUsage", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AiUsage_Count", "\"Count\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -647,6 +669,28 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("SavedDishes", (string)null);
                 });
 
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserAiKeyRecord", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("EncryptedKey")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Last4")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserAiKeys", (string)null);
+                });
+
             modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserProductRecord", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -715,6 +759,15 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.AiUsageRecord", b =>
+                {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -837,6 +890,15 @@ namespace NutriFlow.Infrastructure.Persistence.Migrations
                     b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NutriFlow.Infrastructure.Persistence.UserAiKeyRecord", b =>
+                {
+                    b.HasOne("NutriFlow.Infrastructure.Persistence.AppUser", null)
+                        .WithOne()
+                        .HasForeignKey("NutriFlow.Infrastructure.Persistence.UserAiKeyRecord", "UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
