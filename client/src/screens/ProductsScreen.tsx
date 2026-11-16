@@ -3,10 +3,11 @@ import type { Product } from "../api/catalog";
 import { ActionButton, GhostButton, Pressable } from "../components/Buttons";
 import { EmptyState, IconTile, Notice, RowList } from "../components/Containers";
 import { Field } from "../components/Fields";
-import { SectionHeader } from "../components/Text";
+import { Caption, SectionHeader, Spinner } from "../components/Text";
 import type { CaptureState } from "../lib/captureState";
 import * as catalogText from "../lib/catalogText";
 import { useRunner } from "../ui/uiContext";
+import { useDelayed } from "../ui/useDelayed";
 import { useFocusLater } from "../ui/useFocusLater";
 import { BarcodeForm } from "./BarcodeForm";
 import { LabelSourceForm } from "./LabelSourceForm";
@@ -70,6 +71,7 @@ export function ProductsScreen({
   const [label, setLabel] = useState(false);
   const [barcode, setBarcode] = useState(false);
   const products = search.results;
+  const slow = useDelayed(products === null && !search.failed, 250);
 
   // the search text is often the name of the missing product
   const openManual = (query: string) => {
@@ -151,9 +153,17 @@ export function ProductsScreen({
           testId="product-search-error"
           action={<GhostButton text="Повторить поиск" testId="product-search-retry" onClick={search.searchNow} />}
         >
-          Не удалось открыть каталог. Данные не удалены — повторите поиск.
+          Не удалось выполнить поиск. Проверьте подключение к интернету и повторите.
         </Notice>
-      ) : products === null ? null : products.length === 0 && search.resultsQuery !== "" ? (
+      
+      ) : products === null ? (
+        slow && (
+          <div className="nf-loading" role="status" data-testid="product-loading">
+            <Spinner />
+            <Caption>Загружаю продукты…</Caption>
+          </div>
+        )
+      ) : products.length === 0 && search.resultsQuery !== "" ? (
         <EmptyState
           icon="search"
           title="Ничего не найдено"

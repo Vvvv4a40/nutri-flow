@@ -277,7 +277,7 @@ export function DishBuilderForm({
                   testId="dish-ingredient-search-error"
                   action={<GhostButton text="Повторить поиск" onClick={search.searchNow} />}
                 >
-                  Не удалось открыть каталог. Данные не удалены — повторите поиск.
+                  Не удалось выполнить поиск. Проверьте подключение к интернету и повторите.
                 </Notice>
               ) : products === null ? null : catalogEmpty ? (
                 <Notice

@@ -78,9 +78,13 @@ export function CaptureScreen({
     if (target === "review" && review !== null) {
       pendingFocus.current = null;
       review.focus();
-    } else if (target === "editor" && editor.current !== null) {
-      pendingFocus.current = null;
-      editor.current.focus();
+    } else if (target === "editor") {
+      // without recognition there is no field: the first manual way is the next step
+      const next = editor.current ?? document.querySelector<HTMLElement>('[data-testid="input-alternatives"] button');
+      if (next !== null) {
+        pendingFocus.current = null;
+        next.focus();
+      }
     }
   });
 
@@ -310,6 +314,9 @@ export function CaptureScreen({
           )}
 
           {/* a correction of a ready calculation is a short remark, not a new description */}
+          {/* without recognition a description cannot be sent, so only the manual ways below are offered */}
+          {/* typed or saved text stays visible and can be cleared even when it cannot be sent */}
+          {(session !== null || capture.text !== "" || (!capabilities.isPending && capabilities.data?.supportsFreeText !== false)) && (
           <div className={`nf-panel nf-composer${session !== null ? " nf-composer--compact" : ""}`}>
             {session !== null && captureText.isDish(session) && <Overline>Уточнение</Overline>}
             <TextArea
@@ -358,11 +365,12 @@ export function CaptureScreen({
               />
             )}
           </div>
+          )}
 
           {session === null ? (
             // the manual ways need no recognition: a catalog product, a saved dish or a dish built from products
             <>
-              <SectionHeader title="Или без описания" />
+              <SectionHeader title={capabilities.data?.supportsFreeText === false ? "Записать без описания" : "Или без описания"} />
               <RowList testId="input-alternatives">
                 {capture.purpose === "CreateDish" ? (
                   <Row

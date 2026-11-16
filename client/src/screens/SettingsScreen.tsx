@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import * as accountApi from "../api/account";
 import type { Account } from "../api/account";
 import { ActionButton, GhostButton } from "../components/Buttons";
@@ -63,7 +63,12 @@ export function SettingsScreen({
       <SectionHeader title="Аккаунт" />
       <Card testId="settings-account">
         <BodyText strong testId="settings-email">
-          {account.email}
+          {account.email.split(/(?<=[@.])/).map((part, index) => (
+            <Fragment key={index}>
+              {index > 0 && <wbr />}
+              {part}
+            </Fragment>
+          ))}
         </BodyText>
         <Caption>Выход действует только на этом устройстве.</Caption>
         <ActionButton text="Выйти" secondary testId="settings-sign-out" onClick={signOut} />
@@ -185,6 +190,7 @@ function DeleteAccountForm({ onClose, onDeleted }: { onClose: () => void; onDele
         value={password}
         error={error}
         enterKeyHint="done"
+        autoComplete="current-password"
         testId="delete-account-password"
         onChange={value => {
           setPassword(value);

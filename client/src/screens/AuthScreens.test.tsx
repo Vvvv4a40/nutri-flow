@@ -42,6 +42,19 @@ function type(testId: string, value: string) {
 }
 
 describe("SignInScreen", () => {
+  test("lets a password manager fill and save the sign-in", () => {
+    render(
+      <UiRoot>
+        <SignInScreen session={sessionWith(vi.fn<AccountApi["login"]>())} navigate={vi.fn()} />
+      </UiRoot>,
+    );
+
+    const email = screen.getByTestId("auth-email");
+    expect(email.getAttribute("autocomplete")).toBe("username");
+    expect(email.getAttribute("inputmode")).toBe("email");
+    expect(screen.getByTestId("auth-password").getAttribute("autocomplete")).toBe("current-password");
+  });
+
   test("asks for both fields before any request", async () => {
     const login = vi.fn<AccountApi["login"]>();
     render(
@@ -88,6 +101,10 @@ describe("SignInScreen", () => {
     fireEvent.click(screen.getByTestId("auth-submit"));
 
     expect((await screen.findByTestId("auth-unconfirmed")).textContent).toContain(authText.notConfirmed("new@example.test"));
+    // the focus stays on the button, so the notice is also announced
+    await waitFor(() => {
+      expect(screen.getByTestId("announcement").textContent).toContain(authText.notConfirmed("new@example.test"));
+    });
     fireEvent.click(screen.getByTestId("auth-resend"));
 
     await waitFor(() => {

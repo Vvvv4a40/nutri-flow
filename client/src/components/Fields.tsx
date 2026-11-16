@@ -16,6 +16,9 @@ type FieldProps = {
   // keys and model names: no capitals, spelling or masking help from the keyboard
   plain?: boolean;
   password?: boolean;
+  // lets a password manager fill and save the value; everything else stays out of the browser's autofill
+  autoComplete?: "username" | "current-password" | "new-password" | undefined;
+  email?: boolean;
   hint?: string | undefined;
   error?: string | null | undefined;
   maxLength?: number | undefined;
@@ -39,6 +42,8 @@ export function Field({
   digits = false,
   plain = false,
   password = false,
+  autoComplete,
+  email = false,
   hint,
   error,
   maxLength,
@@ -106,10 +111,10 @@ export function Field({
         type={password && !revealed ? "password" : "text"}
         value={value}
         placeholder={placeholder}
-        inputMode={digits ? "numeric" : number ? "decimal" : undefined}
+        inputMode={digits ? "numeric" : number ? "decimal" : email ? "email" : undefined}
         enterKeyHint={enterKeyHint}
         maxLength={maxLength}
-        autoComplete="off"
+        autoComplete={autoComplete ?? "off"}
         autoCapitalize={plain ? "off" : undefined}
         autoCorrect={plain ? "off" : undefined}
         spellCheck={number || digits || plain ? false : undefined}

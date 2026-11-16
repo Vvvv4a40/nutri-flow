@@ -81,6 +81,13 @@ function problem(status: number, code: string): Response {
 }
 
 describe("SettingsScreen account", () => {
+  test("offers line breaks after the at sign and dots instead of tearing the address", () => {
+    renderSettings();
+
+    // owner@example.test: breaks after "@" and after "."
+    expect(screen.getByTestId("settings-email").querySelectorAll("wbr")).toHaveLength(2);
+  });
+
   test("shows the address and signs out this device", async () => {
     const onSignOut = vi.fn(() => Promise.resolve());
     renderSettings(undefined, undefined, onSignOut);

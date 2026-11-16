@@ -85,6 +85,8 @@ export function SignInScreen({ session, navigate }: { session: AccountSession; n
         if (authText.hasCode(error, "email_not_confirmed")) {
           setUnconfirmed(email.trim());
           setResent(false);
+          // the focus stays on the button, so the notice appearing above would not be heard
+          runner.announce(authText.notConfirmed(email.trim()));
           return;
         }
 
@@ -124,6 +126,8 @@ export function SignInScreen({ session, navigate }: { session: AccountSession; n
           value={email}
           error={emailError}
           enterKeyHint="next"
+          email
+          autoComplete="username"
           testId="auth-email"
           onChange={value => {
             setEmail(value);
@@ -137,6 +141,7 @@ export function SignInScreen({ session, navigate }: { session: AccountSession; n
           value={password}
           error={passwordError}
           enterKeyHint="go"
+          autoComplete="current-password"
           testId="auth-password"
           onChange={value => {
             setPassword(value);
@@ -245,6 +250,8 @@ export function RegisterScreen({ navigate }: { navigate: Navigate }) {
           value={email}
           error={errors.email}
           enterKeyHint="next"
+          email
+          autoComplete="username"
           testId="register-email"
           onChange={value => {
             setEmail(value);
@@ -259,6 +266,7 @@ export function RegisterScreen({ navigate }: { navigate: Navigate }) {
           value={password}
           error={errors.password}
           enterKeyHint="next"
+          autoComplete="new-password"
           testId="register-password"
           onChange={value => {
             setPassword(value);
@@ -377,6 +385,8 @@ export function ForgotPasswordScreen({ navigate }: { navigate: Navigate }) {
           value={email}
           error={error}
           enterKeyHint="send"
+          email
+          autoComplete="username"
           testId="forgot-email"
           onChange={value => {
             setEmail(value);
@@ -454,6 +464,7 @@ export function ResetPasswordScreen({ link, navigate }: { link: authText.AuthLin
               value={password}
               error={error}
               enterKeyHint="done"
+              autoComplete="new-password"
               testId="reset-password"
               onChange={value => {
                 setPassword(value);

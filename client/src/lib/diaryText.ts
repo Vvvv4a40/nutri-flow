@@ -6,8 +6,8 @@ import * as nutritionText from "./nutritionText";
 type Nutrition = components["schemas"]["NutritionResponse"];
 export type MealEntry = components["schemas"]["MealEntryResponse"];
 
-// texts of the diary screen, as MainPage.Diary.cs builds them on android
-export const loadFailed = "Данные не удалены. Нажмите «Повторить»; если не поможет, перезапустите NutriFlow.";
+// texts of the diary screen
+export const loadFailed = "Данные на месте. Проверьте подключение к интернету и нажмите «Повторить».";
 
 const dayAndMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
 const weekdayDayAndMonth = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" });

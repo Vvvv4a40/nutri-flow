@@ -1,14 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { capabilitiesQuery } from "../api/queries";
 import { findSavedDish, savedDishesQuery, type SavedDishDetail } from "../api/catalog";
 import { ApiException } from "../api/errors";
 import { ActionButton, Pressable } from "../components/Buttons";
 import { EmptyState, IconTile, Row, RowList } from "../components/Containers";
 import { MacroLine } from "../components/Nutrition";
-import { SectionHeader } from "../components/Text";
+import { Caption, SectionHeader, Spinner } from "../components/Text";
 import type { CaptureState } from "../lib/captureState";
 import * as catalogText from "../lib/catalogText";
 import * as diaryText from "../lib/diaryText";
+import { useDelayed } from "../ui/useDelayed";
 import { useRunner } from "../ui/uiContext";
 import { DishBuilderForm } from "./DishBuilderForm";
 import { DishPortionForm } from "./DishPortionForm";
@@ -30,6 +32,8 @@ export function DishesScreen({
   const runner = useRunner();
   // every opening asks again, as before: a dish may have been saved on another device
   const dishes = useQuery({ ...savedDishesQuery, refetchOnMount: "always" });
+  const capabilities = useQuery(capabilitiesQuery);
+  const slow = useDelayed(dishes.data === undefined && !dishes.isError, 250);
   const [open, setOpen] = useState<SavedDishDetail | null>(null);
   const [building, setBuilding] = useState(false);
 
@@ -73,6 +77,7 @@ export function DishesScreen({
           <IconTile icon="dishes" />
           <span className="nf-method__title">Собрать блюдо</span>
         </Pressable>
+        {capabilities.data?.supportsFreeText === true && (
         <Pressable
           className="nf-method"
           description="Описать словами"
@@ -83,19 +88,27 @@ export function DishesScreen({
           <IconTile icon="sparkle" />
           <span className="nf-method__title">Описать словами</span>
         </Pressable>
+        )}
       </div>
 
       {dishes.isError && !dishes.isFetching ? (
         <div role="alert">
           <EmptyState
             icon="warning"
-            title="Не удалось открыть блюда"
+            title="Не удалось загрузить блюда"
             message={diaryText.loadFailed}
             testId="dish-error"
             action={<ActionButton text="Повторить" testId="dish-retry" onClick={() => dishes.refetch()} />}
           />
         </div>
-      ) : dishes.data === undefined ? null : dishes.data.length === 0 ? (
+      ) : dishes.data === undefined ? (
+        slow && (
+          <div className="nf-loading" role="status" data-testid="dish-loading">
+            <Spinner />
+            <Caption>Загружаю блюда…</Caption>
+          </div>
+        )
+      ) : dishes.data.length === 0 ? (
         <EmptyState
           icon="dishes"
           title="Нет блюд"

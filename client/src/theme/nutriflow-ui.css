@@ -1027,8 +1027,8 @@
 .nf-nav__caption {
     max-width: 100%;
     overflow: hidden;
-    /* captions keep their size, the icon and the label carry the meaning */
-    font-size: 12px;
+    /* grows with the system font up to the width of a tab: five captions share one row */
+    font-size: clamp(12px, 0.75rem, 14px);
     font-weight: var(--font-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1707,6 +1707,9 @@
 }
 
 .nf-stat__icon {
+    flex: none;
+    width: 1.125em;
+    height: 1.125em;
     color: var(--subtle);
 }
 

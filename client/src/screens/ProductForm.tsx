@@ -86,6 +86,16 @@ export function ProductForm({
     if (first !== undefined) fields.current[first]?.focus();
   };
 
+  // a manual form asks before it is left only when something was typed over what it opened with
+  const isEdited = () =>
+    name !== initialName ||
+    barcode !== initialBarcode ||
+    estimated ||
+    values.calories !== amountOf(initial?.calories) ||
+    values.protein !== amountOf(initial?.proteinGrams) ||
+    values.fat !== amountOf(initial?.fatGrams) ||
+    values.carbs !== amountOf(initial?.carbohydratesGrams);
+
   const save = async () => {
     const found: Partial<Record<ErrorKey, string>> = {};
     const trimmed = name.trim();
@@ -134,7 +144,9 @@ export function ProductForm({
       onClose={onClose}
       canLeave={
         draft === null
-          ? undefined
+          ? isEdited()
+            ? () => runner.confirm("Выйти без сохранения продукта?", "Введённые значения не сохранятся.", "Выйти", "Остаться", true)
+            : undefined
           : () => runner.confirm("Выйти без сохранения продукта?", "Значения с этикетки не сохранятся.", "Выйти", "Остаться", true)
       }
       footer={<ActionButton text="Сохранить продукт" testId="product-save" onClick={save} />}

@@ -11,6 +11,7 @@ import { addDays, parseIsoDate, today } from "../lib/dates";
 import * as diaryText from "../lib/diaryText";
 import * as nutritionText from "../lib/nutritionText";
 import * as palette from "../theme/palette";
+import { useDelayed } from "../ui/useDelayed";
 import { useRunner } from "../ui/uiContext";
 import { DiarySummary } from "./DiarySummary";
 import { EntryForm } from "./EntryForm";
@@ -127,7 +128,7 @@ export function DiaryScreen({
         <div role="alert">
           <EmptyState
             icon="warning"
-            title="Не удалось открыть данные профиля"
+            title="Не удалось загрузить дневник"
             message={diaryText.loadFailed}
             testId="diary-error"
             action={
@@ -214,20 +215,4 @@ export function DiaryScreen({
       )}
     </>
   );
-}
-
-// true once the condition has held for the delay, false at once when it ends
-function useDelayed(active: boolean, delay: number): boolean {
-  const [elapsed, setElapsed] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    const timer = setTimeout(() => {
-      setElapsed(true);
-    }, delay);
-    return () => {
-      clearTimeout(timer);
-      setElapsed(false);
-    };
-  }, [active, delay]);
-  return active && elapsed;
 }
