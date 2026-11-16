@@ -118,6 +118,31 @@ public sealed class StartupConfigurationApiTests
     }
 
     [Fact]
+    public async Task MissingOperatorOutsideDevelopment_FailsBeforeCreatingStorage()
+    {
+        await using StartupApiFactory factory = new("Production", "Fake", configureOperator: false);
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => factory.CreateClient());
+
+        Assert.Contains("Operator:Name", exception.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(factory.DirectoryPath));
+    }
+
+    [Fact]
+    public async Task DevelopmentWithoutOperator_ShowsWhichSettingIsMissing()
+    {
+        await using StartupApiFactory factory = new("Development", configureOperator: false);
+        using HttpClient client = factory.CreateClient();
+
+        OperatorResponse info = Assert.IsType<OperatorResponse>(
+            await client.GetFromJsonAsync<OperatorResponse>("/api/auth/operator"));
+
+        Assert.Equal("[set Operator:Name]", info.Name);
+        Assert.Equal("[set Operator:Contact]", info.Contact);
+    }
+
+    [Fact]
     public async Task RealProviderWithKey_StartsWithoutCallingExternalServicesOrSeedingDemoData()
     {
         await using StartupApiFactory factory = new(
@@ -159,6 +184,7 @@ public sealed class StartupConfigurationApiTests
         private readonly bool? _seedDemoData;
         private readonly string? _apiKey;
         private readonly string? _seedDemoDataValue;
+        private readonly bool _configureOperator;
         private readonly string _connectionString = PostgresTestServer.MissingDatabaseConnectionString();
         private readonly string _contentRootPath = Path.Combine(
             Path.GetTempPath(), $"nutriflow-startup-{Guid.NewGuid():N}");
@@ -169,8 +195,10 @@ public sealed class StartupConfigurationApiTests
             string? provider = null,
             bool? seedDemoData = null,
             string? apiKey = null,
-            string? seedDemoDataValue = null)
+            string? seedDemoDataValue = null,
+            bool configureOperator = true)
         {
+            _configureOperator = configureOperator;
             _environment = environment;
             _provider = provider;
             _seedDemoData = seedDemoData;
@@ -227,6 +255,13 @@ public sealed class StartupConfigurationApiTests
                 ["Email:Smtp:Host"] = "smtp.nutriflow.test",
                 ["Email:From"] = "NutriFlow <no-reply@nutriflow.test>"
             };
+
+            if (_configureOperator)
+            {
+                overrides["Operator:Name"] = "Test Operator";
+                overrides["Operator:Contact"] = "privacy@nutriflow.test";
+                overrides["Operator:HostingCountry"] = "Testland";
+            }
 
             if (_provider is not null)
             {

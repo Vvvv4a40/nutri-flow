@@ -2687,6 +2687,37 @@
         }
       }
     },
+    "/api/auth/operator": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Names the operator of the service, the contact for data requests and the country of the server, for the privacy policy.",
+        "operationId": "GetOperator",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/account": {
       "delete": {
         "tags": [
@@ -4673,6 +4704,25 @@
           "carbohydratesGrams": {
             "type": "number",
             "format": "decimal"
+          }
+        }
+      },
+      "OperatorResponse": {
+        "required": [
+          "name",
+          "contact",
+          "hostingCountry"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "contact": {
+            "type": "string"
+          },
+          "hostingCountry": {
+            "type": "string"
           }
         }
       },

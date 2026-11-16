@@ -1,0 +1,5 @@
+# Overlay for Test-Restore.ps1: the API talks to the stand-in for Groq that runs on the host.
+services:
+  api:
+    environment:
+      Ai__Groq__BaseUrl: http://host.docker.internal:18195/openai/v1/

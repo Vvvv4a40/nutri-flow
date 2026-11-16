@@ -24,6 +24,11 @@ export const installedAppHint =
 
 export const notConfirmed = (email: string) => `Сначала подтвердите почту. Письмо отправлено на ${email}.`;
 
+export const operatorUnavailable = "Не удалось загрузить сведения об операторе. Обновите страницу.";
+export const operatorLine = (name: string, contact: string) =>
+  `Оператор данных: ${name}. По любым вопросам о ваших данных и для их удаления пишите: ${contact}.`;
+export const hostingLine = (country: string) => `Расположение сервера и резервных копий: ${country}.`;
+
 export const minimumPasswordLength = 10;
 
 export function checkEmail(email: string): string | null {

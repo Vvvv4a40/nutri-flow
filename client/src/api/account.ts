@@ -3,11 +3,17 @@ import { apiRequest } from "./http";
 
 export type Account = components["schemas"]["AccountResponse"];
 export type AccountSettings = components["schemas"]["AccountSettingsResponse"];
+export type OperatorInfo = components["schemas"]["OperatorResponse"];
 
 // the sign-in is an HttpOnly cookie the browser keeps and sends by itself: no script here ever sees it
 
 export async function me(signal?: AbortSignal): Promise<Account> {
   return await apiRequest("get", "/api/auth/me", { signal });
+}
+
+// open to everyone: the privacy policy is read before there is an account
+export async function getOperator(signal?: AbortSignal): Promise<OperatorInfo> {
+  return await apiRequest("get", "/api/auth/operator", { signal });
 }
 
 export async function login(email: string, password: string): Promise<Account> {

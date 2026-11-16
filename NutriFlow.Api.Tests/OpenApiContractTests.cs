@@ -25,6 +25,7 @@ public sealed class OpenApiContractTests
             "post /api/auth/reset-password ResetPassword",
             "post /api/auth/logout Logout",
             "get /api/auth/me GetCurrentAccount",
+            "get /api/auth/operator GetOperator",
             "delete /api/account DeleteAccount",
             "get /api/account/settings GetAccountSettings",
             "put /api/account/settings/theme SetAccountTheme",

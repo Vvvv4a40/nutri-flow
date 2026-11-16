@@ -4,7 +4,7 @@ import { ApiException } from "../api/errors";
 import { AccountSession, type AccountApi } from "../lib/accountSession";
 import * as authText from "../lib/authText";
 import { UiRoot } from "../ui/UiRoot";
-import { ConfirmEmailScreen, RegisterScreen, SignInScreen, type AuthRoute } from "./AuthScreens";
+import { ConfirmEmailScreen, PrivacyScreen, RegisterScreen, SignInScreen, type AuthRoute } from "./AuthScreens";
 
 beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
@@ -235,5 +235,53 @@ describe("ConfirmEmailScreen", () => {
     );
     expect(screen.getByTestId("confirm-status").textContent).toContain(authText.linkExpired);
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+});
+
+describe("PrivacyScreen", () => {
+  const operator = { name: "Test Operator", contact: "privacy@example.test", hostingCountry: "Testland" };
+
+  test("names the operator, the contact and the country from the server settings", async () => {
+    render(
+      <UiRoot>
+        <PrivacyScreen back={{ kind: "register" }} navigate={vi.fn()} loadOperator={() => Promise.resolve(operator)} />
+      </UiRoot>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("privacy-operator").textContent).toBe(
+        authText.operatorLine("Test Operator", "privacy@example.test"),
+      );
+    });
+    expect(screen.getByTestId("privacy-country").textContent).toBe(authText.hostingLine("Testland"));
+  });
+
+  test("says so when the operator cannot be loaded and still shows the policy", async () => {
+    render(
+      <UiRoot>
+        <PrivacyScreen back={{ kind: "register" }} navigate={vi.fn()} loadOperator={() => Promise.reject(new Error("offline"))} />
+      </UiRoot>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("privacy-operator").textContent).toBe(authText.operatorUnavailable);
+    });
+    expect(screen.getByText("Что мы храним")).not.toBeNull();
+  });
+
+  test("goes back to where it was opened from", async () => {
+    const navigate = vi.fn();
+    render(
+      <UiRoot>
+        <PrivacyScreen back={{ kind: "register" }} navigate={navigate} loadOperator={() => Promise.resolve(operator)} />
+      </UiRoot>,
+    );
+    await screen.findByTestId("privacy-country");
+
+    fireEvent.click(screen.getByTestId("privacy-back"));
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith({ kind: "register" });
+    });
   });
 });

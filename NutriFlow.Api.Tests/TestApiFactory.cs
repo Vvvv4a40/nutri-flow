@@ -87,6 +87,9 @@ internal sealed class TestApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("App:PublicUrl", "https://nutriflow.test/");
         builder.UseSetting("Email:Smtp:Host", "smtp.nutriflow.test");
         builder.UseSetting("Email:From", "NutriFlow <no-reply@nutriflow.test>");
+        builder.UseSetting("Operator:Name", "Test Operator");
+        builder.UseSetting("Operator:Contact", "privacy@nutriflow.test");
+        builder.UseSetting("Operator:HostingCountry", "Testland");
         builder.UseSetting("DataProtection:KeysPath", Path.Combine(_directoryPath, "dp-keys"));
         // tests sign in far more often than a person could; the rate limit tests set their own limit
         builder.UseSetting("Auth:RateLimit:PermitLimit", "100000");

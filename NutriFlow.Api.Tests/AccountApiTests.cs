@@ -60,6 +60,20 @@ public sealed class AccountApiTests
     }
 
     [Fact]
+    public async Task Operator_IsOpenWithoutSigningInAndComesFromTheSettings()
+    {
+        await using TestApiFactory factory = new(seedDemoData: false);
+        using HttpClient client = factory.CreateAnonymousClient();
+
+        OperatorResponse info = Assert.IsType<OperatorResponse>(
+            await client.GetFromJsonAsync<OperatorResponse>("/api/auth/operator"));
+
+        Assert.Equal("Test Operator", info.Name);
+        Assert.Equal("privacy@nutriflow.test", info.Contact);
+        Assert.Equal("Testland", info.HostingCountry);
+    }
+
+    [Fact]
     public async Task Register_ExistingAddress_AnswersLikeANewOneAndTellsOnlyTheOwner()
     {
         await using TestApiFactory factory = new(seedDemoData: false);

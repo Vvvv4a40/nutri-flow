@@ -18,6 +18,9 @@ public sealed record DeleteAccountRequest(string? Password);
 
 public sealed record AccountResponse(Guid Id, string Email, bool IsAdmin);
 
+// who runs the service and where the data lives: shown in the privacy policy, taken from the Operator settings
+public sealed record OperatorResponse(string Name, string Contact, string HostingCountry);
+
 public sealed record AccountSettingsResponse(string? Theme, Guid? PendingMealSessionId);
 
 public sealed record SetThemeRequest(string? Theme);

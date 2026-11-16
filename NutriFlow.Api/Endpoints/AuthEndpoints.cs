@@ -60,6 +60,12 @@ internal static class AuthEndpoints
             .ProducesValidationProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        open.MapGet("/operator", GetOperator)
+            .WithName("GetOperator")
+            .WithSummary("Names the operator of the service, the contact for data requests and the country of the server, for the privacy policy.")
+            .Produces<OperatorResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
         // open so that a device with an expired cookie can still clear it
         app.MapPost("/api/auth/logout", LogoutAsync)
             .WithName("Logout")
@@ -75,6 +81,9 @@ internal static class AuthEndpoints
             .Produces<AccountResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status401Unauthorized);
     }
+
+    private static IResult GetOperator(OperatorInfo info) =>
+        Results.Ok(new OperatorResponse(info.Name, info.Contact, info.HostingCountry));
 
     private static async Task<IResult> RegisterAsync(
         RegisterRequest? request,

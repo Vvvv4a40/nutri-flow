@@ -581,23 +581,68 @@ export function ConfirmEmailScreen({ link, navigate }: { link: authText.AuthLink
   );
 }
 
-export function PrivacyScreen({ back, navigate }: { back: AuthRoute; navigate: Navigate }) {
+export function PrivacyScreen({
+  back,
+  navigate,
+  loadOperator = accountApi.getOperator,
+}: {
+  back: AuthRoute;
+  navigate: Navigate;
+  loadOperator?: (signal: AbortSignal) => Promise<accountApi.OperatorInfo>;
+}) {
+  const [operator, setOperator] = useState<accountApi.OperatorInfo | "failed" | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    loadOperator(controller.signal).then(
+      info => {
+        setOperator(info);
+      },
+      () => {
+        if (!controller.signal.aborted) setOperator("failed");
+      },
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [loadOperator]);
+
   return (
     <AuthPage title="Политика конфиденциальности" testId="auth-privacy">
       <Card className="nf-auth__policy">
+        <BodyText strong>Кто отвечает за данные</BodyText>
+        {operator === null && <BodyText testId="privacy-operator">Загружаем сведения об операторе…</BodyText>}
+        {operator === "failed" && (
+          <BodyText testId="privacy-operator">{authText.operatorUnavailable}</BodyText>
+        )}
+        {operator !== null && operator !== "failed" && (
+          <BodyText testId="privacy-operator">
+            {authText.operatorLine(operator.name, operator.contact)}
+          </BodyText>
+        )}
         <BodyText strong>Что мы храним</BodyText>
         <BodyText>
-          Почту и пароль в виде необратимого хеша, ваш дневник, цели, блюда, добавленные продукты и фото этикеток, а также
-          выбранную тему.
+          Почту и пароль в виде необратимого хеша, ваш дневник, цели, блюда, добавленные продукты и фото этикеток, выбранную
+          тему, счётчики использования распознавания за день и, если вы его указали, свой ключ Groq в зашифрованном виде.
         </BodyText>
         <BodyText strong>Зачем</BodyText>
         <BodyText>Только чтобы вести ваш дневник питания и пускать в него вас и никого больше.</BodyText>
-        <BodyText strong>Кто видит</BodyText>
+        <BodyText strong>Кто видит и куда передаётся</BodyText>
         <BodyText>
           Ваш дневник, блюда и фото видите только вы. Описания еды, голос и фото этикеток отправляются в сервис
-          распознавания Groq, чтобы посчитать КБЖУ.
+          распознавания Groq, чтобы посчитать КБЖУ. Адрес вашей почты получает почтовый сервис, через который уходят письма
+          подтверждения и сброса пароля.
         </BodyText>
-        <BodyText strong>Удаление</BodyText>
+        <BodyText strong>Где хранится</BodyText>
+        {operator !== null && operator !== "failed" ? (
+          <BodyText testId="privacy-country">{authText.hostingLine(operator.hostingCountry)}</BodyText>
+        ) : (
+          <BodyText>Страна сервера указана в сведениях об операторе выше.</BodyText>
+        )}
+        <BodyText strong>Резервные копии и удаление</BodyText>
+        <BodyText>
+          Раз в сутки делается зашифрованная резервная копия базы и фото. Копии хранятся до пяти недель, поэтому после
+          удаления аккаунта данные исчезают из них не сразу.
+        </BodyText>
         <BodyText>«Настройки» → «Удалить аккаунт» удаляет аккаунт, дневник, блюда, личные продукты и фото.</BodyText>
       </Card>
       <div className="nf-welcome__actions">

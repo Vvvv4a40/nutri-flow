@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "restore-test",
+      "credentials": [{ "accessKey": "restoretestaccess", "secretKey": "restoretestsecretkey0123456789" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

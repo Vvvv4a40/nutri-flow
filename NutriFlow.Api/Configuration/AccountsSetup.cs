@@ -123,6 +123,29 @@ internal static class AccountsSetup
                 .HashPassword(new AppUser(), Guid.NewGuid().ToString("N"))));
 
         ConfigureEmail(builder);
+        ConfigureOperator(builder);
+    }
+
+    // the policy must name the operator and the contact, and they are a person's data: they come from the server
+    // settings, not from the public repository. outside development an unset value stops the start
+    private static void ConfigureOperator(WebApplicationBuilder builder)
+    {
+        bool isDevelopment = builder.Environment.IsDevelopment();
+
+        string Read(string key)
+        {
+            string? value = builder.Configuration[$"Operator:{key}"];
+            if (!string.IsNullOrWhiteSpace(value))
+            {
+                return value.Trim();
+            }
+
+            return isDevelopment
+                ? $"[set Operator:{key}]"
+                : throw new InvalidOperationException($"Operator:{key} must be configured: the privacy policy shows it.");
+        }
+
+        builder.Services.AddSingleton(new OperatorInfo(Read("Name"), Read("Contact"), Read("HostingCountry")));
     }
 
     private static void ConfigureEmail(WebApplicationBuilder builder)

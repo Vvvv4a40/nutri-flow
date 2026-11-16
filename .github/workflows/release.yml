@@ -1,0 +1,90 @@
+name: Release
+
+# Manual: Actions > Release > Run workflow, with a version such as 1.0.0.
+# Builds the image from the chosen commit, publishes ghcr.io/<owner>/nutriflow:<version> and tags the commit v<version>.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the v prefix, for example 1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The version must look like 1.2.3" >&2
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      # a version is published once: running the workflow again with the same number must not replace the image
+      - name: Check that the version is new
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # exit 2 means "no such tag"; any other failure (network, authentication) must not read as "free"
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null || status=$?
+          if [ "$status" -eq 0 ]; then
+            echo "The tag v$VERSION already exists" >&2
+            exit 1
+          elif [ "$status" -ne 2 ]; then
+            echo "Could not check the tags (git exit $status)" >&2
+            exit 1
+          fi
+
+      - name: Log in to the registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish the image
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # the image can exist without the tag when an earlier run stopped between the push and the tag
+          if output=$(docker manifest inspect "${image}:${VERSION}" 2>&1); then
+            echo "The image ${image}:${VERSION} is already published" >&2
+            exit 1
+          elif ! grep -qiE 'no such manifest|manifest unknown|not found|name unknown' <<< "$output"; then
+            echo "Could not check the registry: $output" >&2
+            exit 1
+          fi
+          docker build --pull \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${VERSION}" \
+            --tag "${image}:${VERSION}" .
+          docker push "${image}:${VERSION}"
+          echo "Published ${image}:${VERSION}" >> "$GITHUB_STEP_SUMMARY"
+
+      # the tag goes last: a failed build leaves no tag that points at a version without an image
+      - name: Tag the commit
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git tag "v$VERSION"
+          git push origin "refs/tags/v$VERSION"

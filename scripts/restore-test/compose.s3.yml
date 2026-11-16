@@ -1,0 +1,12 @@
+# A local S3-compatible storage for Test-Restore.ps1, standing in for the storage outside the server.
+# SeaweedFS instead of MinIO: MinIO stopped publishing images. The keys below are test values; the port listens only on this computer.
+name: nutriflow-s3-test
+
+services:
+  s3:
+    image: chrislusf/seaweedfs:3.99
+    command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    ports:
+      - "127.0.0.1:18333:8333"
+    volumes:
+      - ./s3.json:/etc/seaweedfs/s3.json:ro

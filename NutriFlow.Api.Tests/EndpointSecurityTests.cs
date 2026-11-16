@@ -24,6 +24,7 @@ public sealed class EndpointSecurityTests
         "POST /api/auth/forgot-password",
         "POST /api/auth/reset-password",
         "POST /api/auth/logout",
+        "GET /api/auth/operator",
         "* /health/live",
         "* /health/ready",
         "GET /openapi/{documentName}.json",
