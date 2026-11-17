@@ -1,42 +1,56 @@
 /* components of NutriFlow.Ui. Theme colours are css custom properties: the defaults below are the default theme
-   «Терракота и лён», ThemeManager replaces them with the profile theme. Sizes match mobile/NutriFlow.Mobile/Ui.cs. */
+   «Тёмная», applyTheme replaces them with the account's theme. */
 
 :root {
-    --background: #EDE2D1;
-    --surface: #F6EEE2;
-    --surface-raised: #E3D5C0;
-    --surface-pressed: #D4CBC0;
-    --stroke: #E2DACE;
-    --text-primary: #2D211B;
-    --muted: #65574B;
-    --subtle: #685A4E;
-    --highlight: #963F1B;
-    --accent: #963F1B;
-    --accent-fill: #A2461F;
-    --accent-pressed: #AF603E;
-    --accent-soft: #E5CCBB;
-    --on-accent: #FFFFFF;
-    --field-stroke: #827466;
-    --protein: #3F6286;
-    --fat: #946C1C;
-    --carbs: #6E5A8E;
-    --success: #276842;
-    --warning: #865000;
-    --danger: #A8283E;
-    --nav-background: #A2461F;
-    --nav-foreground: #F6E3D3;
-    --nav-pressed: #A64E28;
-    --nav-selected: #EDE2D1;
-    --nav-selected-icon: #963F1B;
-    --nav-selected-text: #FFF7EE;
-    --fab-background: #EDE2D1;
-    --fab-foreground: #963F1B;
-    --fab-pressed: #DFC8B4;
-    --date-background: #A2461F;
-    --date-foreground: #FFF7EE;
-    --date-pressed: #AD5B38;
+    --background: #000000;
+    --surface: #111114;
+    --surface-raised: #1C1C21;
+    --surface-pressed: #26262C;
+    --stroke: #1F1F24;
+    --text-primary: #F5F5F7;
+    --muted: #A0A0AA;
+    --subtle: #8E8E98;
+    --highlight: #F5F5F7;
+    --accent: #F5F5F7;
+    --accent-fill: #F5F5F7;
+    --accent-pressed: #CFCFD4;
+    --accent-soft: #3A3A40;
+    --on-accent: #000000;
+    --field-stroke: #6E6E78;
+    --protein: #7B8CFF;
+    --fat: #FFB347;
+    --carbs: #FF6B9E;
+    --success: #7FD6A3;
+    --warning: #F2B866;
+    --danger: #FF6A5E;
+    --nav-background: #000000;
+    --nav-foreground: #74747E;
+    --nav-pressed: #1A1A1E;
+    --nav-selected: #000000;
+    --nav-selected-icon: #FFFFFF;
+    --nav-selected-text: #FFFFFF;
+    --fab-background: #F5F5F7;
+    --fab-foreground: #000000;
+    --fab-pressed: #CFCFD4;
+    --date-background: #111114;
+    --date-foreground: #F5F5F7;
+    --date-pressed: #26262C;
 
     --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    /* numerals and headings; the body text stays in the system font */
+    --font-display: "Unbounded Variable", var(--font);
+
+    /* motion: one set of curves and durations for the whole interface.
+       ease-out — something arrives or is revealed; ease-swap — something changes place (a little overshoot);
+       ease-press — the answer to a touch. Durations: fast for presses, base for state changes, slow for arrivals,
+       draw for lines and arcs that fill. */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-swap: cubic-bezier(0.22, 1.15, 0.36, 1);
+    --ease-press: cubic-bezier(0.2, 1.4, 0.4, 1);
+    --motion-fast: 160ms;
+    --motion-base: 320ms;
+    --motion-slow: 700ms;
+    --motion-draw: 1300ms;
     --font-medium: 500;
     --screen-padding: 20px;
     --block-gap: 16px;
@@ -52,9 +66,10 @@
 .nf-title {
     margin: 0;
     color: var(--highlight);
-    /* with 200 % system text one long word still fits the column */
-    font-size: min(1.75rem, 12vw);
-    font-weight: 700;
+    font-family: var(--font-display);
+    /* with 200 % system text one long word still fits the column; the display face is wider than the system one */
+    font-size: min(1.5rem, 9.5vw);
+    font-weight: 500;
     letter-spacing: -0.02em;
     line-height: 1.2;
     overflow-wrap: anywhere;
@@ -1638,9 +1653,10 @@
 .nf-diary-hero__value {
     margin: 0;
     color: var(--highlight);
-    font-size: 44px;
-    font-weight: 700;
-    letter-spacing: -1.6px;
+    font-family: var(--font-display);
+    font-size: 40px;
+    font-weight: 400;
+    letter-spacing: -1.2px;
     line-height: 1.05;
     white-space: nowrap;
 }

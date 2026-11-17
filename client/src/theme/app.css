@@ -1,8 +1,8 @@
 /* page frame of the web app; theme colours and components come from _content/NutriFlow.Ui/nutriflow-ui.css */
 :root {
     /* splash and icon do not follow the theme */
-    --splash-background: #151110;
-    --splash-text: #F5EEE4;
+    --splash-background: #000000;
+    --splash-text: #F5F5F7;
     --column-width: 480px;
 }
 

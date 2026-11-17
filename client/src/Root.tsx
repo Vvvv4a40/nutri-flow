@@ -129,7 +129,7 @@ function Splash() {
   return (
     <div className="splash" role="status" data-testid="startup-splash">
       <svg className="splash-logo" viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M18 47V17h8l14 19V17h7v30h-7L25 27v20z" fill="#F5EEE4" />
+        <path d="M18 47V17h8l14 19V17h7v30h-7L25 27v20z" fill="#F5F5F7" />
         <circle cx="49" cy="14" r="5" fill="#E5824F" />
       </svg>
       <p className="splash-text">Загружаю NutriFlow…</p>

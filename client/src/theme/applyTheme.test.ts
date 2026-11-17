@@ -25,7 +25,8 @@ describe("applyTheme", () => {
     expect(root.dataset.flatNav).toBe("");
     expect(root.style.colorScheme).toBe("dark");
 
-    const theme = find("terracotta");
+    // both themes have a flat navigation now, so a tinted one is made up to keep the other branch covered
+    const theme = { ...find("light"), id: "tinted", navBackground: "#A2461F" };
     applyTheme(theme, root, meta);
     expect(root.hasAttribute("data-flat-nav")).toBe(false);
     expect(root.dataset.theme).toBe(theme.id);
@@ -45,9 +46,9 @@ describe("applyTheme", () => {
     meta.setAttribute("name", "theme-color");
     if (existingMeta === null) document.head.append(meta);
     try {
-      const theme = find("taiga");
+      const theme = find("dark");
       applyTheme(theme);
-      expect(root.dataset.theme).toBe("taiga");
+      expect(root.dataset.theme).toBe("dark");
       expect(root.style.getPropertyValue("--background")).toBe(theme.background);
       expect(root.style.colorScheme).toBe("dark");
       expect(meta.getAttribute("content")).toBe(theme.background);

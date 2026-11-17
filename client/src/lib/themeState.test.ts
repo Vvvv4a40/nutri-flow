@@ -25,7 +25,7 @@ describe("ThemeState", () => {
   });
 
   test("starts with the saved theme, an unknown saved name falls back to the default", () => {
-    expect(new ThemeState(() => memoryStorage({ "nutriflow.theme": "indigo" }).storage, vi.fn()).current.id).toBe("indigo");
+    expect(new ThemeState(() => memoryStorage({ "nutriflow.theme": "light" }).storage, vi.fn()).current.id).toBe("light");
     expect(new ThemeState(() => memoryStorage({ "nutriflow.theme": "gone" }).storage, vi.fn()).current.id).toBe(palette.defaultId);
   });
 
@@ -36,11 +36,11 @@ describe("ThemeState", () => {
     const changes = vi.fn();
     themes.subscribe(changes);
 
-    themes.select("indigo");
-    themes.select("indigo");
+    themes.select("light");
+    themes.select("light");
 
-    expect(themes.current.id).toBe("indigo");
-    expect(values.get("nutriflow.theme")).toBe("indigo");
+    expect(themes.current.id).toBe("light");
+    expect(values.get("nutriflow.theme")).toBe("light");
     expect(apply).toHaveBeenCalledTimes(1);
     expect(changes).toHaveBeenCalledTimes(1);
   });
@@ -51,9 +51,9 @@ describe("ThemeState", () => {
     };
     const themes = new ThemeState(blocked, vi.fn());
 
-    themes.select("indigo");
+    themes.select("light");
 
-    expect(themes.current.id).toBe("indigo");
+    expect(themes.current.id).toBe("light");
   });
 
   test("a choice of the user goes to the account, a theme from the account does not go back", () => {
@@ -62,12 +62,12 @@ describe("ThemeState", () => {
     const send = vi.fn();
     themes.sendChoicesTo(send);
 
-    themes.adopt("indigo");
-    themes.select("taiga");
+    themes.adopt("light");
+    themes.select("dark");
     themes.sendChoicesTo(null);
-    themes.select("indigo");
+    themes.select("light");
 
-    expect(send.mock.calls).toEqual([["taiga"]]);
-    expect(values.get("nutriflow.theme")).toBe("indigo");
+    expect(send.mock.calls).toEqual([["dark"]]);
+    expect(values.get("nutriflow.theme")).toBe("light");
   });
 });

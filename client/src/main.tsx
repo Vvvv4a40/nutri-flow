@@ -5,6 +5,7 @@ import { AccountSession } from "./lib/accountSession";
 import { createAppHost, startUpdates } from "./platform/host";
 import { Root, readStartRoute } from "./Root";
 import { UiRoot } from "./ui/UiRoot";
+import "./theme/fonts.css";
 import "./theme/nutriflow-ui.css";
 import "./theme/app.css";
 

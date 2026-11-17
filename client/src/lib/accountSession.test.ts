@@ -217,19 +217,19 @@ describe("serialWrites", () => {
       release = resolve;
     });
     const save = serialWrites((value: string) => {
-      if (value === "indigo") return slow.then(() => void written.push(value));
+      if (value === "light") return slow.then(() => void written.push(value));
       written.push(value);
       return Promise.resolve();
     });
 
-    save("indigo");
-    save("taiga");
+    save("light");
+    save("dark");
     await Promise.resolve();
     expect(written).toEqual([]);
     release();
 
     await vi.waitFor(() => {
-      expect(written).toEqual(["indigo", "taiga"]);
+      expect(written).toEqual(["light", "dark"]);
     });
   });
 

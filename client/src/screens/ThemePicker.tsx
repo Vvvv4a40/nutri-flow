@@ -7,7 +7,7 @@ import type { ThemeState } from "../lib/themeState";
 import * as palette from "../theme/palette";
 import { useEmitter } from "../ui/uiContext";
 
-// eight fixed themes, the choice is kept on this device
+// two fixed themes, the choice is kept with the account
 export function ThemePicker({ themes }: { themes: ThemeState }) {
   useEmitter(themes);
   return (

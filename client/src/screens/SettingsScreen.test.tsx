@@ -134,7 +134,7 @@ describe("SettingsScreen account", () => {
 });
 
 describe("SettingsScreen", () => {
-  test("shows the eight themes with the current one marked and the version at the end", () => {
+  test("shows both themes with the current one marked and the version at the end", () => {
     renderSettings();
 
     expect(screen.getAllByTestId(/^settings-theme-/)).toHaveLength(palette.all.length);
@@ -161,13 +161,13 @@ describe("SettingsScreen", () => {
     const { state, values } = themes();
     renderSettings(new InstallPrompt(), state);
 
-    fireEvent.click(screen.getByTestId("settings-theme-indigo"));
+    fireEvent.click(screen.getByTestId("settings-theme-light"));
 
     await waitFor(() => {
-      expect(state.current.id).toBe("indigo");
+      expect(state.current.id).toBe("light");
     });
-    expect(values.get("nutriflow.theme")).toBe("indigo");
-    expect(screen.getByTestId("settings-theme-indigo").getAttribute("aria-label")).toMatch(/, выбрана$/);
+    expect(values.get("nutriflow.theme")).toBe("light");
+    expect(screen.getByTestId("settings-theme-light").getAttribute("aria-label")).toMatch(/, выбрана$/);
     expect(screen.getByTestId(`settings-theme-${palette.defaultId}`).getAttribute("aria-label")).not.toMatch(/выбрана/);
   });
 

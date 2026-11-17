@@ -11,14 +11,16 @@ function assertContrast(foreground: string, background: string, minimum: number,
 }
 
 describe("palette", () => {
-  test("eight themes with the default and fallback", () => {
-    expect(all.map((theme) => theme.id)).toEqual(["indigo", "orange", "sand", "terracotta", "mandarin", "taiga", "dark", "light"]);
-    expect(defaultId).toBe("terracotta");
-    expect(find(null).id).toBe("terracotta");
-    expect(find("unknown").id).toBe("terracotta");
-    expect(find("taiga").id).toBe("taiga");
+  test("two themes with the default and fallback", () => {
+    expect(all.map((theme) => theme.id)).toEqual(["dark", "light"]);
+    expect(defaultId).toBe("dark");
+    expect(find(null).id).toBe("dark");
+    expect(find("unknown").id).toBe("dark");
+    // an account that kept one of the removed colour themes falls back to the default
+    expect(find("terracotta").id).toBe("dark");
+    expect(find("light").id).toBe("light");
     expect(find(undefined)).toBe(find(defaultId));
-    expect(find("TAIGA")).toBe(find(defaultId));
+    expect(find("LIGHT")).toBe(find(defaultId));
   });
 
   test.each(all)("text keeps WCAG contrast on its surfaces: $id", (theme) => {
@@ -37,8 +39,19 @@ describe("palette", () => {
     assertContrast(theme.fieldStroke, theme.surfaceRaised, 3, theme.id);
   });
 
-  test("dark themes are the three with a dark background", () => {
-    expect(all.filter((theme) => theme.isDark).map((theme) => theme.id)).toEqual(["indigo", "taiga", "dark"]);
+  test("only the dark theme has a dark background", () => {
+    expect(all.filter((theme) => theme.isDark).map((theme) => theme.id)).toEqual(["dark"]);
+  });
+
+  test.each(all)("nutrient colours stand out on the surfaces as graphics: $id", (theme) => {
+    for (const surface of [theme.background, theme.surface]) {
+      assertContrast(theme.protein, surface, 3, theme.id);
+      assertContrast(theme.fat, surface, 3, theme.id);
+      assertContrast(theme.carbs, surface, 3, theme.id);
+    }
+    assertContrast(theme.navForeground, theme.navBackground, 4.5, theme.id);
+    assertContrast(theme.subtle, theme.background, 4.5, theme.id);
+    assertContrast(theme.fabForeground, theme.fabBackground, 4.5, theme.id);
   });
 
   test.each(all)("diary tile text keeps WCAG contrast: $id", (theme) => {
@@ -65,14 +78,8 @@ describe("palette", () => {
 
   test("themes retain their names and swatch colours", () => {
     expect(all.map(({ id, name, swatchBase, swatchAccent }) => [id, name, swatchBase, swatchAccent])).toEqual([
-      ["indigo", "Индиго и янтарь", "#3D348B", "#F7B801"],
-      ["orange", "Оранж и бирюза", "#F4A261", "#2A9D8F"],
-      ["sand", "Песок и графит", "#E9C46A", "#264653"],
-      ["terracotta", "Терракота и лён", "#EDE2D1", "#A2461F"],
-      ["mandarin", "Мандарин и слива", "#FB8B24", "#5F0F40"],
-      ["taiga", "Тайга", "#17352A", "#F2A33A"],
-      ["dark", "Тёмная", "#0F0F10", "#F3F3F3"],
-      ["light", "Светлая", "#FFFFFF", "#111113"],
+      ["dark", "Тёмная", "#000000", "#F5F5F7"],
+      ["light", "Светлая", "#F2F2F5", "#0B0B0F"],
     ]);
   });
 
