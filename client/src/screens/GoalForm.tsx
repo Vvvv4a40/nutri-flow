@@ -1,12 +1,13 @@
 import { useId, useReducer, useRef, useState } from "react";
 import { setDailyGoal } from "../api/diary";
 import type { components } from "../api/schema";
-import { ActionButton, Chip } from "../components/Buttons";
+import { ActionButton, Chip, GhostButton } from "../components/Buttons";
 import { cx, toneClass } from "../components/cx";
 import { Card } from "../components/Containers";
 import { Field } from "../components/Fields";
 import { FormPage } from "../components/FormPage";
 import { Caption, Overline } from "../components/Text";
+import { parseIsoDate } from "../lib/dates";
 import * as diaryText from "../lib/diaryText";
 import { GoalEditor, describePreset, presets } from "../lib/goalEditor";
 import type { NutritionMacro } from "../lib/macroGoalAllocation";
@@ -14,6 +15,10 @@ import * as nutritionText from "../lib/nutritionText";
 import { useRunner } from "../ui/uiContext";
 
 type Nutrition = components["schemas"]["NutritionResponse"];
+
+const fullDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+// The diary API keeps the zero goal for this date so the previous goal doesn't carry through it.
+const clearedGoal: Nutrition = { calories: 0, proteinGrams: 0, fatGrams: 0, carbohydratesGrams: 0 };
 
 // calories and linked macro shares of the goal of a day; the goal carries over to the days after it
 export function GoalForm({
@@ -29,11 +34,18 @@ export function GoalForm({
 }) {
   const runner = useRunner();
   const noteId = useId();
-  const [editor] = useState(() => new GoalEditor(goal));
+  const activeGoal = diaryText.effectiveGoal(goal);
+  const [editor] = useState(() => new GoalEditor(activeGoal));
   // the editor is a plain object, as GoalEditor is in the blazor client, so a change redraws the form by hand
   const [, redraw] = useReducer((version: number) => version + 1, 0);
   const [error, setError] = useState<string | null>(null);
   const calories = useRef<HTMLInputElement>(null);
+
+  const writeGoal = async (target: Nutrition) => {
+    await setDailyGoal(date, target);
+    await onSaved();
+    onClose();
+  };
 
   const save = async () => {
     const next = editor.toGoal();
@@ -43,12 +55,24 @@ export function GoalForm({
       return;
     }
 
-    await runner.run(async () => {
-      await setDailyGoal(date, next);
-      await onSaved();
-      onClose();
-    });
+    await runner.run(() => writeGoal(next));
   };
+
+  const clear = () =>
+    runner.run(async () => {
+      const day = parseIsoDate(date);
+      const from = day === null ? "выбранного дня" : fullDate.format(day);
+      const confirmed = await runner.confirm(
+        "Отключить цель?",
+        `Цель по калориям и БЖУ отключится с ${from} до следующей сохранённой цели. Записи и предыдущие дни не изменятся.`,
+        "Отключить",
+        "Оставить цель",
+      );
+      if (!confirmed) return;
+
+      await writeGoal(clearedGoal);
+      runner.announce("Цель отключена.");
+    });
 
   const slider = (macro: NutritionMacro, name: string) => {
     const percent = editor.percent(macro);
@@ -140,6 +164,7 @@ export function GoalForm({
           <span id={noteId}>Доли калорий связаны: когда меняете одну, две другие подстраиваются.</span>
         </Caption>
       </Card>
+      {activeGoal !== null && <GhostButton text="Отключить цель" onClick={clear} />}
     </FormPage>
   );
 }
