@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NutriFlow.Api.Contracts;
@@ -247,5 +249,9 @@ public sealed class AiLimitApiTests
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(clock);
+                // The HTTP client's cookie jar uses wall time, so don't expire its sign-in
+                // cookie just because a quota test is simulating an older calendar date.
+                services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme,
+                    options => options.TimeProvider = TimeProvider.System);
             });
 }
