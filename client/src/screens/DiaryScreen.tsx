@@ -1,11 +1,11 @@
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { deleteEntry, refreshDiary } from "../api/diary";
 import { ApiException } from "../api/errors";
 import { dailyProgressQuery } from "../api/queries";
 import { ActionButton, IconButton } from "../components/Buttons";
 import { EmptyState, Row, RowList } from "../components/Containers";
-import { MacroLine } from "../components/Nutrition";
+import { MacroLine, type Nutrition } from "../components/Nutrition";
 import { Caption, SectionHeader, Spinner } from "../components/Text";
 import { addDays, parseIsoDate, today } from "../lib/dates";
 import * as diaryText from "../lib/diaryText";
@@ -17,7 +17,7 @@ import { DiarySummary } from "./DiarySummary";
 import { EntryForm } from "./EntryForm";
 import { GoalForm } from "./GoalForm";
 
-// how long a day may load before the diary shows the spinner instead of the day it had before
+// don't flash a spinner for a day that loads quickly
 const slowLoadingMs = 250;
 
 // the day: date, the arc of the goal, eaten and goal tiles, macro bars and the entries (MainPage.Diary.cs)
@@ -32,15 +32,16 @@ export function DiaryScreen({
 }) {
   const runner = useRunner();
   const client = useQueryClient();
-  // a day without its own goal shows the last one set before it, and the goal form starts from it.
-  // the day left behind stays on screen while the next one loads; only a slow load replaces it with the spinner
-  const progress = useQuery({ ...dailyProgressQuery(date), placeholderData: keepPreviousData });
+  // the date pill changes immediately; entries and goals must belong to that date, not the last one viewed
+  const progress = useQuery(dailyProgressQuery(date));
+  const day = progress.data;
   const [editing, setEditing] = useState<diaryText.MealEntry | null>(null);
-  const [editingGoal, setEditingGoal] = useState(false);
+  // keep both the date and the effective (possibly inherited) goal that this editor opened with
+  const [editingGoal, setEditingGoal] = useState<{ date: string; goal: Nutrition | null } | null>(null);
   const entriesRegion = useRef<HTMLDivElement>(null);
   const focusEntries = useRef(false);
 
-  const loading = progress.isPending || progress.isPlaceholderData || (progress.isError && progress.isFetching);
+  const loading = day === undefined && (progress.isPending || progress.isFetching);
   const slow = useDelayed(loading, slowLoadingMs);
 
   // the row that opened the sheet is gone after a deletion, so the entries region takes the focus
@@ -82,7 +83,6 @@ export function DiaryScreen({
       }
     });
 
-  const showsDay = progress.data !== undefined && !(progress.isPlaceholderData && slow);
   const failed = progress.isError && !progress.isFetching;
   const theme = palette.find(document.documentElement.dataset["theme"]);
   const now = today();
@@ -142,17 +142,17 @@ export function DiaryScreen({
             }
           />
         </div>
-      ) : showsDay ? (
+      ) : day !== undefined ? (
         <>
           <DiarySummary
-            consumed={progress.data.consumed}
-            goal={progress.data.goal}
+            consumed={day.consumed}
+            goal={day.goal}
             onEditGoal={() => {
-              setEditingGoal(true);
+              setEditingGoal({ date, goal: day.goal });
             }}
           />
           <div className="nf-diary-entries" role="region" aria-label="Записи" tabIndex={-1} data-testid="diary-entries-region" ref={entriesRegion}>
-            {progress.data.entries.length === 0 ? (
+            {day.entries.length === 0 ? (
               <EmptyState
                 icon="diary"
                 title="Пока пусто"
@@ -162,9 +162,9 @@ export function DiaryScreen({
               />
             ) : (
               <>
-                <SectionHeader title="Записи" detail={diaryText.entriesSummary(progress.data.entries)} detailTestId="diary-entries-summary" />
+                <SectionHeader title="Записи" detail={diaryText.entriesSummary(day.entries)} detailTestId="diary-entries-summary" />
                 <RowList testId="diary-entries">
-                  {progress.data.entries.map(entry => (
+                  {day.entries.map(entry => (
                     <Row
                       key={entry.id}
                       title={entry.name}
@@ -185,12 +185,10 @@ export function DiaryScreen({
           </div>
         </>
       ) : (
-        slow && (
-          <div className="nf-loading" role="status" data-testid="diary-loading">
-            <Spinner />
-            <Caption>Загружаю дневник…</Caption>
-          </div>
-        )
+        <div className="nf-loading" role="status" data-testid="diary-loading">
+          {slow && <Spinner />}
+          <Caption>Загружаю дневник…</Caption>
+        </div>
       )}
 
       {editing !== null && (
@@ -203,13 +201,13 @@ export function DiaryScreen({
         />
       )}
 
-      {editingGoal && (
+      {editingGoal !== null && (
         <GoalForm
-          date={date}
-          goal={progress.data?.goal ?? null}
+          date={editingGoal.date}
+          goal={editingGoal.goal}
           onSaved={refresh}
           onClose={() => {
-            setEditingGoal(false);
+            setEditingGoal(null);
           }}
         />
       )}

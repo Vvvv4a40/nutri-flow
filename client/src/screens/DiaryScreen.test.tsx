@@ -54,14 +54,19 @@ function renderDiary(date = "2026-11-10", onAddFood = vi.fn()) {
   // an own client per test, without the retry delay of the app: a failed read must show its error at once
   const client = createQueryClient();
   client.setDefaultOptions({ queries: { retry: false, staleTime: 0 } });
-  render(
+  const onDateChange = vi.fn();
+  const view = (selected: string) => (
     <QueryClientProvider client={client}>
       <UiRoot>
-        <DiaryScreen date={date} onDateChange={vi.fn()} onAddFood={onAddFood} />
+        <DiaryScreen date={selected} onDateChange={onDateChange} onAddFood={onAddFood} />
       </UiRoot>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { client, onAddFood };
+  const { rerender } = render(view(date));
+  const selectDate = (selected: string) => {
+    rerender(view(selected));
+  };
+  return { client, onAddFood, onDateChange, selectDate };
 }
 
 beforeEach(() => {
@@ -87,6 +92,57 @@ describe("DiaryScreen", () => {
     expect(await screen.findAllByTestId("diary-entry")).toHaveLength(2);
     expect(screen.getByTestId("diary-entries-summary").textContent).toBe("2 записи · 300 ккал");
     expect(screen.getByTestId("diary-headline").textContent).toContain("1 700");
+  });
+
+  test("never shows another day's editable entries or goal while the selected day loads", async () => {
+    let finishNextDay = () => {};
+    const nextDay = new Promise<Response>(resolve => {
+      finishNextDay = () => {
+        resolve(day("2026-11-11", [entry(2, "Кефир")], nutrition(2400)));
+      };
+    });
+    stubApi(call =>
+      call.url.includes("2026-11-11") ? nextDay : day("2026-11-10", [entry(1, "Овсянка")]),
+    );
+    const { onDateChange, selectDate } = renderDiary();
+    expect(await screen.findByText("Овсянка")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Следующий день" }));
+    await waitFor(() => {
+      expect(onDateChange).toHaveBeenCalledWith("2026-11-11");
+    });
+    selectDate("2026-11-11");
+
+    expect(screen.getByTestId("diary-date")).toHaveProperty("value", "2026-11-11");
+    expect(screen.queryByText("Овсянка")).toBeNull();
+    expect(screen.queryByTestId("diary-goal")).toBeNull();
+    expect(screen.queryByTestId("diary-empty-add")).toBeNull();
+    expect(screen.getByTestId("diary-loading").getAttribute("role")).toBe("status");
+
+    finishNextDay();
+    expect(await screen.findByText("Кефир")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Цель 2400 килокалорий/ })).not.toBeNull();
+    expect(screen.queryByTestId("diary-loading")).toBeNull();
+  });
+
+  test("an open goal editor keeps the day for which it was opened", async () => {
+    const calls = stubApi(call => {
+      if (call.method === "PUT") return new Response(null, { status: 204 });
+      return call.url.includes("2026-11-11") ? day("2026-11-11", [], nutrition(2400)) : day("2026-11-10", []);
+    });
+    const { selectDate } = renderDiary();
+    fireEvent.click(await screen.findByTestId("diary-goal"));
+    expect((await screen.findByTestId("goal-scope")).textContent).toContain("10 ноября");
+
+    // a change of the parent date must not redirect a form that is already open
+    selectDate("2026-11-11");
+    expect(screen.getByTestId("goal-scope").textContent).toContain("10 ноября");
+    fireEvent.click(screen.getByTestId("goal-save"));
+
+    await waitFor(() => {
+      expect(calls.filter(call => call.method === "PUT").map(call => call.url)).toEqual(["/api/daily-goals/2026-11-10"]);
+      expect(screen.queryByTestId("goal-form")).toBeNull();
+    });
   });
 
   test("an empty day offers the first step", async () => {
