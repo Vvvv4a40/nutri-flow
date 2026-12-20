@@ -1,5 +1,5 @@
 import { ApiException } from "../api/errors";
-import { IdempotentAction } from "../api/idempotency";
+import { IdempotentAction, isDefiniteIdempotentFailure } from "../api/idempotency";
 import * as meals from "../api/meals";
 import type { ConfirmResult, MealSession } from "../api/meals";
 import { Emitter } from "../ui/emitter";
@@ -8,7 +8,22 @@ import type { Purpose } from "./captureText";
 import { today as currentDay } from "./dates";
 
 // typed text that has not reached a calculation yet, with the day and the calculation it was meant for
-export type InputDraft = { text: string; mealDate: string; purpose: Purpose; sessionId: string | null };
+export type InputDraft = {
+  text: string;
+  mealDate: string;
+  purpose: Purpose;
+  sessionId: string | null;
+  // an unresolved creation attempt for this exact stored description, not a key for another operation
+  createKey?: string;
+};
+
+type PendingCreate = Pick<InputDraft, "text" | "mealDate" | "purpose"> & { key: string };
+
+function usableCreateKey(key: unknown): key is string {
+  return typeof key === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key) &&
+    key !== "00000000-0000-0000-0000-000000000000";
+}
 
 export type MealApi = {
   find: (id: string) => Promise<MealSession | null>;
@@ -147,18 +162,19 @@ export class CaptureState extends Emitter {
   loaded = false;
   loadError: unknown = null;
   private loading: Promise<void> | null = null;
-  // the key of a description or a clarification lives until the server has it, also across leaving the screen
-  private readonly submitAction: IdempotentAction;
+  // creation can be retried after a reload; clarification is scoped to the open calculation
+  private pendingCreate: PendingCreate | null = null;
+  private readonly submitClarification: IdempotentAction;
 
   constructor(
     private readonly api: MealApi = serverMeals,
     private readonly store: CaptureStore = browserStore(),
     private readonly today: () => string = currentDay,
-    newKey?: () => string,
+    private readonly newKey: () => string = () => crypto.randomUUID(),
   ) {
     super();
     this.date = today();
-    this.submitAction = new IdempotentAction(newKey);
+    this.submitClarification = new IdempotentAction(newKey);
   }
 
   get blocked(): boolean {
@@ -202,6 +218,7 @@ export class CaptureState extends Emitter {
   }
 
   private readDraft(): void {
+    this.pendingCreate = null;
     this.pendingDraft = null;
     this.draftProblem = null;
     this.saveFailed = false;
@@ -230,6 +247,9 @@ export class CaptureState extends Emitter {
     if (session === null) {
       this.date = draft.mealDate;
       this.purpose = draft.purpose;
+      if (usableCreateKey(draft.createKey)) {
+        this.pendingCreate = { key: draft.createKey, text: draft.text, mealDate: draft.mealDate, purpose: draft.purpose };
+      }
     }
 
     this.saveStatus = captureText.saved;
@@ -238,6 +258,7 @@ export class CaptureState extends Emitter {
   // the input opened from the diary: a new description goes to the shown day, typed text keeps its own day
   open(diaryDate: string): void {
     if (this.session === null && !this.blocked && this.text.trim() === "" && this.date !== diaryDate) {
+      this.pendingCreate = null;
       this.date = diaryDate;
       this.emit();
     }
@@ -245,6 +266,7 @@ export class CaptureState extends Emitter {
 
   setPurpose(purpose: Purpose): void {
     if (!this.loaded || this.session !== null || this.blocked || this.purpose === purpose) return;
+    this.pendingCreate = null;
     this.purpose = purpose;
     this.persist();
   }
@@ -252,6 +274,7 @@ export class CaptureState extends Emitter {
   // every change is written at once: local storage is synchronous, so there is no pause to lose words in
   setText(text: string): void {
     if (this.blocked) return;
+    if (this.text !== text) this.pendingCreate = null;
     this.text = text;
     this.persist();
   }
@@ -261,8 +284,7 @@ export class CaptureState extends Emitter {
   appendTranscript(transcript: string): void {
     if (!this.loaded) throw new Error("Не удалось открыть сохранённый ввод. Повторите.");
     this.requireUnblocked();
-    this.text = captureText.appendTranscript(this.text, transcript);
-    this.persist();
+    this.setText(captureText.appendTranscript(this.text, transcript));
   }
 
   retrySave(): void {
@@ -287,7 +309,46 @@ export class CaptureState extends Emitter {
   }
 
   private capture(): InputDraft {
-    return { text: this.text, mealDate: this.session?.mealDate ?? this.date, purpose: this.purpose, sessionId: this.session?.id ?? null };
+    const pending = this.matchingCreate();
+    return {
+      text: this.text,
+      mealDate: this.session?.mealDate ?? this.date,
+      purpose: this.purpose,
+      sessionId: this.session?.id ?? null,
+      ...(pending === null ? {} : { createKey: pending.key }),
+    };
+  }
+
+  private matchingCreate(): PendingCreate | null {
+    const pending = this.pendingCreate;
+    if (
+      pending === null || this.session !== null ||
+      pending.text !== this.text || pending.mealDate !== this.date || pending.purpose !== this.purpose
+    ) {
+      return null;
+    }
+    return pending;
+  }
+
+  private async createFromDescription(): Promise<MealSession> {
+    const pending = this.matchingCreate() ?? {
+      key: this.newKey(), text: this.text, mealDate: this.date, purpose: this.purpose,
+    };
+    this.pendingCreate = pending;
+    // save the key and its payload together before sending. If saving fails, a reload could retry as a new request.
+    this.persist();
+    this.requireSaved();
+
+    try {
+      return await this.api.create(pending.text.trim(), pending.mealDate, pending.purpose, pending.key);
+    } catch (error) {
+      // a change typed while sending may have dropped the key already
+      if (this.pendingCreate === pending && isDefiniteIdempotentFailure(error)) {
+        this.pendingCreate = null;
+        this.persist();
+      }
+      throw error;
+    }
   }
 
   // a failed save stops the action that needs the saved text
@@ -308,10 +369,9 @@ export class CaptureState extends Emitter {
     let next: MealSession;
     try {
       if (current === null) {
-        const { date, purpose } = this;
-        next = await this.submitAction.run({ message, date, purpose }, key => this.api.create(message, date, purpose, key));
+        next = await this.createFromDescription();
       } else {
-        next = await this.submitAction.run({ session: current.id, message }, key => this.api.addMessage(current.id, message, key));
+        next = await this.submitClarification.run({ session: current.id, message }, key => this.api.addMessage(current.id, message, key));
       }
     } catch (error) {
       if (current !== null && isGone(error)) throw this.drop(error);
@@ -319,7 +379,14 @@ export class CaptureState extends Emitter {
     }
 
     // a repeated key returns the calculation as it is now, which may have been written on another device meanwhile
-    if (next.status === "Confirmed") throw this.drop(captureText.sessionConfirmed);
+    if (next.status === "Confirmed") {
+      if (current === null) {
+        this.pendingCreate = null;
+        // the recovered creation already reached the diary; keep only text added after it was sent
+        this.keepAddedSince(before);
+      }
+      throw this.drop(captureText.sessionConfirmed);
+    }
 
     this.store.writeSessionId(next.id);
     this.useSession(next);
@@ -433,6 +500,7 @@ export class CaptureState extends Emitter {
   restart(): void {
     this.requireUnblocked();
     this.store.writeDraft(null);
+    this.pendingCreate = null;
     this.store.writeSessionId(null);
     this.session = null;
     this.text = "";
@@ -477,6 +545,7 @@ export class CaptureState extends Emitter {
       purpose: resumable !== null ? captureText.purposeOf(resumable) : draft.purpose,
       sessionId: resumable?.id ?? null,
     });
+    this.pendingCreate = null;
     this.session = resumable;
     this.date = resumable?.mealDate ?? draft.mealDate;
     this.purpose = resumable !== null ? captureText.purposeOf(resumable) : draft.purpose;
@@ -491,6 +560,7 @@ export class CaptureState extends Emitter {
 
   discardDraft(): void {
     this.store.writeDraft(null);
+    this.pendingCreate = null;
     this.pendingDraft = null;
     this.draftProblem = null;
     this.saveFailed = false;
@@ -548,6 +618,7 @@ export class CaptureState extends Emitter {
   }
 
   private useSession(session: MealSession): void {
+    this.pendingCreate = null;
     this.session = session;
     this.date = session.mealDate;
     this.purpose = captureText.purposeOf(session);

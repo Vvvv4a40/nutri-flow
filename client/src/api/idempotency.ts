@@ -22,14 +22,14 @@ export class IdempotentAction {
       this.pending = null;
       return result;
     } catch (error) {
-      if (isDefinite(error)) this.pending = null;
+      if (isDefiniteIdempotentFailure(error)) this.pending = null;
       throw error;
     }
   }
 }
 
 // a 4xx answer means the server decided and kept nothing; network errors, 408, 429 and 5xx leave the outcome unknown
-function isDefinite(error: unknown): boolean {
+export function isDefiniteIdempotentFailure(error: unknown): boolean {
   return error instanceof ApiException && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 

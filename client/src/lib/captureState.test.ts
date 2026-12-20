@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ApiException, NetworkError } from "../api/errors";
 import type { ConfirmResult, MealSession } from "../api/meals";
-import { CalculationChanged, CaptureState, type CaptureStore, type InputDraft, type MealApi } from "./captureState";
+import { accountStore, CalculationChanged, CaptureState, type CaptureStore, type InputDraft, type MealApi } from "./captureState";
 import * as captureText from "./captureText";
 
 const today = "2026-11-03";
@@ -126,8 +126,12 @@ class MemoryStore implements CaptureStore {
 
 let keyNumber = 0;
 
+function nextKey(): string {
+  return "00000000-0000-4000-8000-" + String(++keyNumber).padStart(12, "0");
+}
+
 async function start(meals = new FakeMeals(), store = new MemoryStore()) {
-  const capture = new CaptureState(meals, store, () => today, () => `key-${String(++keyNumber)}`);
+  const capture = new CaptureState(meals, store, () => today, nextKey);
   await capture.load();
   return { capture, meals, store };
 }
@@ -504,6 +508,168 @@ describe("CaptureState", () => {
     await capture.load();
     expect(capture.loadError).toBeNull();
     expect(capture.loaded).toBe(true);
+  });
+});
+
+describe("retrying a new meal description across reload", () => {
+  test("stores one key with the exact input before sending and reuses it even after a later-day reload", async () => {
+    const { capture, meals, store } = await start();
+    capture.open("2026-10-28");
+    capture.setPurpose("CreateDish");
+    capture.setText("  гречка и огурец ");
+    const create = meals.create;
+    meals.create = (message, date, purpose, key) => {
+      expect(store.readDraft()).toEqual({
+        text: "  гречка и огурец ", mealDate: date, purpose, sessionId: null, createKey: key,
+      });
+      return create(message, date, purpose, key);
+    };
+
+    meals.failure = new NetworkError();
+    await expect(capture.submit()).rejects.toThrow("Нет подключения");
+    const reloaded = new CaptureState(meals, store, () => "2026-11-20", nextKey);
+    await reloaded.load();
+    reloaded.open("2026-11-20");
+    await reloaded.submit();
+
+    expect(meals.keys[1]).toBe(meals.keys[0]);
+    expect(reloaded.session).toMatchObject({
+      messages: ["гречка и огурец"], mealDate: "2026-10-28", purpose: "CreateDish",
+    });
+    expect(store.draft).toBeNull();
+
+    // an intentional second record, even with the same description, is a different operation
+    await reloaded.confirm();
+    reloaded.open("2026-10-28");
+    reloaded.setPurpose("CreateDish");
+    reloaded.setText("  гречка и огурец ");
+    await reloaded.submit();
+    expect(meals.keys[2]).not.toBe(meals.keys[0]);
+  });
+
+  test.each([
+    ["editing then retyping", (capture: CaptureState) => {
+      capture.setText("салат");
+      capture.setText("гречка");
+    }],
+    ["changing purpose", (capture: CaptureState) => {
+      capture.setPurpose("CreateDish");
+    }],
+    ["clearing and changing the day", (capture: CaptureState) => {
+      capture.setText("");
+      capture.open("2026-11-02");
+      capture.setText("гречка");
+    }],
+    ["intentionally starting over", (capture: CaptureState) => {
+      capture.restart();
+      capture.setText("гречка");
+    }],
+    ["discarding and retyping", (capture: CaptureState) => {
+      capture.discardDraft();
+      capture.setText("гречка");
+    }],
+  ] as const)("%s invalidates the previously sent key", async (_label, change) => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    meals.failure = new NetworkError();
+    await expect(capture.submit()).rejects.toThrow("Нет подключения");
+
+    change(capture);
+    expect(store.readDraft()?.createKey).toBeUndefined();
+    const { capture: reloaded } = await start(meals, store);
+    await reloaded.submit();
+    expect(meals.keys[1]).not.toBe(meals.keys[0]);
+  });
+
+  test("retains a key for an unknown result but clears it after a definitive refusal", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    meals.failure = problem(503, "service_unavailable");
+    await expect(capture.submit()).rejects.toThrow();
+    expect(store.readDraft()?.createKey).toBe(meals.keys[0]);
+
+    const { capture: second } = await start(meals, store);
+    meals.failure = problem(400, "validation_failed");
+    await expect(second.submit()).rejects.toThrow();
+    expect(meals.keys[1]).toBe(meals.keys[0]);
+    expect(store.readDraft()).toMatchObject({ text: "гречка" });
+    expect(store.readDraft()?.createKey).toBeUndefined();
+
+    const { capture: third } = await start(meals, store);
+    await third.submit();
+    expect(meals.keys[2]).not.toBe(meals.keys[0]);
+  });
+
+  test("a failed local write does not send an unrecoverable creation request", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    store.broken = true;
+    await expect(capture.submit()).rejects.toThrow("Не удалось сохранить набранный текст");
+    expect(meals.calls).toEqual([]);
+    expect(store.readDraft()?.text).toBe("гречка");
+    expect(capture.saveFailed).toBe(true);
+
+    store.broken = false;
+    capture.retrySave();
+    const key = store.readDraft()?.createKey;
+    expect(key).toBeDefined();
+    const { capture: reloaded } = await start(meals, store);
+    await reloaded.submit();
+    expect(meals.keys).toEqual([key]);
+  });
+
+  test("an invalid stored key does not prevent recovering the text or go to the server", async () => {
+    const store = new MemoryStore();
+    store.writeDraft({ text: "гречка", mealDate: today, purpose: "Diary", sessionId: null, createKey: "invalid" });
+    const { capture, meals } = await start(new FakeMeals(), store);
+    expect(capture.text).toBe("гречка");
+    await capture.submit();
+    expect(meals.keys[0]).not.toBe("invalid");
+  });
+
+  test("the restored key is isolated to its account", async () => {
+    const ids = ["draft-retry-a", "draft-retry-b"] as const;
+    const stores = ids.map(id => accountStore(id, null, () => Promise.resolve()));
+    const meals = new FakeMeals();
+    try {
+      const first = new CaptureState(meals, stores[0], () => today, nextKey);
+      await first.load();
+      first.setText("гречка");
+      meals.failure = new NetworkError();
+      await expect(first.submit()).rejects.toThrow();
+      const originalKey = meals.keys[0];
+      expect(stores[0]?.readDraft()?.createKey).toBe(originalKey);
+      stores[0]?.close();
+
+      const second = new CaptureState(meals, stores[1], () => today, nextKey);
+      await second.load();
+      expect(second.text).toBe("");
+      second.setText("гречка");
+      await second.submit();
+      expect(meals.keys[1]).not.toBe(originalKey);
+
+      const firstAgain = new CaptureState(meals, accountStore(ids[0], null, () => Promise.resolve()), () => today, nextKey);
+      await firstAgain.load();
+      await firstAgain.submit();
+      expect(meals.keys[2]).toBe(originalKey);
+    } finally {
+      for (const store of stores) store.close();
+      for (const id of ids) localStorage.removeItem("nutriflow." + id + ".input-draft");
+    }
+  });
+
+  test("a recovered creation that was already confirmed does not leave an already-sent copy", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    meals.failure = new NetworkError();
+    await expect(capture.submit()).rejects.toThrow();
+    const { capture: reloaded } = await start(meals, store);
+    meals.create = () => Promise.resolve(session("already-written", ["гречка"], { status: "Confirmed" }));
+
+    await expect(reloaded.submit()).rejects.toThrow(captureText.sessionConfirmed);
+    expect(reloaded.session).toBeNull();
+    expect(reloaded.text).toBe("");
+    expect(store.draft).toBeNull();
   });
 });
 
