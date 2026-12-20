@@ -94,7 +94,7 @@ export function ProductsScreen({
       <Field
         ref={searchField}
         accessibleLabel="Поиск продукта по названию"
-        placeholder="Найти в общей базе"
+        placeholder="Найти в каталоге"
         maxLength={200}
         enterKeyHint="search"
         testId="product-search"
@@ -104,43 +104,45 @@ export function ProductsScreen({
       />
 
       <SectionHeader title="Добавить продукт" />
-      <div className="nf-methods">
-        <Pressable
-          className="nf-method"
-          description="Вручную"
-          hint="Перенести пищевую ценность с упаковки"
-          testId="product-add-manual"
-          onClick={() => {
-            openManual(search.query);
-          }}
-        >
-          <IconTile icon="edit" />
-          <span className="nf-method__title">Вручную</span>
-        </Pressable>
-        <Pressable
-          className="nf-method"
-          description="Этикетка"
-          hint="Добавить продукт по фото этикетки"
-          testId="product-add-photo"
-          onClick={() => {
-            setLabel(true);
-          }}
-        >
-          <IconTile icon="camera" />
-          <span className="nf-method__title">Этикетка</span>
-        </Pressable>
-        <Pressable
-          className="nf-method"
-          description="Штрихкод"
-          hint="Найти продукт по цифрам штрихкода в Open Food Facts"
-          testId="product-add-barcode"
-          onClick={() => {
-            setBarcode(true);
-          }}
-        >
-          <IconTile icon="barcode" />
-          <span className="nf-method__title">Штрихкод</span>
-        </Pressable>
+      <div className="nf-methods-frame">
+        <div className="nf-methods">
+          <Pressable
+            className="nf-method"
+            description="Вручную"
+            hint="Перенести пищевую ценность с упаковки"
+            testId="product-add-manual"
+            onClick={() => {
+              openManual(search.query);
+            }}
+          >
+            <IconTile icon="edit" />
+            <span className="nf-method__title">Вручную</span>
+          </Pressable>
+          <Pressable
+            className="nf-method"
+            description="Этикетка"
+            hint="Добавить продукт по фото этикетки"
+            testId="product-add-photo"
+            onClick={() => {
+              setLabel(true);
+            }}
+          >
+            <IconTile icon="camera" />
+            <span className="nf-method__title">Этикетка</span>
+          </Pressable>
+          <Pressable
+            className="nf-method"
+            description="Штрихкод"
+            hint="Найти продукт по цифрам штрихкода в Open Food Facts"
+            testId="product-add-barcode"
+            onClick={() => {
+              setBarcode(true);
+            }}
+          >
+            <IconTile icon="barcode" />
+            <span className="nf-method__title">Штрихкод</span>
+          </Pressable>
+        </div>
       </div>
 
       {/* the number of results follows typing, a screen reader hears it without leaving the field */}
@@ -204,7 +206,7 @@ export function ProductsScreen({
         </>
       ) : (
         <ProductList
-          title="Общая база"
+          title="Каталог"
           products={products}
           testId="product-results"
           countTestId="product-results-count"

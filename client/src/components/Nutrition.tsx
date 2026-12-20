@@ -1,12 +1,36 @@
-import { useMemo } from "react";
+import { useId, type ReactNode } from "react";
 import type { components } from "../api/schema";
-import * as arcGeometry from "../lib/arcGeometry";
+import * as wheelGeometry from "../lib/wheelGeometry";
 import * as nutritionText from "../lib/nutritionText";
 import type { ThemePalette } from "../theme/palette";
 import { cx } from "./cx";
 import { Overline } from "./Text";
 
 export type Nutrition = components["schemas"]["NutritionResponse"];
+
+export function MealNutrientRing({ nutrition }: { nutrition: Nutrition }) {
+  const { center, ring, size } = wheelGeometry;
+  const { sections } = wheelGeometry.create(nutrition, null);
+  return (
+    <svg className="nf-diary-row__ring" width="34" height="34" viewBox={`0 0 ${String(size)} ${String(size)}`} aria-hidden="true" focusable="false">
+      <g fill="none" transform={`rotate(-90 ${String(center)} ${String(center)})`} strokeWidth={ring.stroke}>
+        {sections.length === 0 && <circle cx={center} cy={center} r={ring.radius} className="nf-diary-row__ring-track" />}
+        {sections.map(section => (
+          <circle
+            key={section.tone}
+            cx={center}
+            cy={center}
+            r={ring.radius}
+            stroke="currentColor"
+            strokeDasharray={section.zone.dasharray}
+            strokeDashoffset={section.zone.dashoffset}
+            className={`nf-tone-${section.tone}`}
+          />
+        ))}
+      </g>
+    </svg>
+  );
+}
 
 // macro colours only reach 3:1 on tinted surfaces, so they mark the values with dots and the numbers stay in the text
 // colour. screen readers get the values in words from a hidden text: «Б · Ж · У» would be spelled out letter by letter
@@ -66,36 +90,119 @@ export function NutritionBlock({
   );
 }
 
-// the diary arc: the goal as a pale underlay split by macros, what was eaten over it in full colour; numbers live outside
-export function NutritionArc({ consumed, goal, className }: { consumed: Nutrition; goal?: Nutrition | null; className?: string }) {
-  const geometry = useMemo(() => arcGeometry.create(consumed, goal ?? null), [consumed, goal]);
+// the wheel of the diary: the ring of the nutrients split by the grams of the goal, the calorie line around it and the
+// centre with the number. the geometry comes ready (lib/wheelGeometry), the centre and the way into the goal are the
+// caller's; the plan done adds the gold shimmer of the line and one burst of rays
+export function NutrientWheel({
+  geometry,
+  state,
+  children,
+  action,
+}: {
+  geometry: wheelGeometry.WheelGeometry;
+  state: wheelGeometry.DayState;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  const { center, ring, line, excessRing } = wheelGeometry;
+  const circle = { cx: String(center), cy: String(center) };
+  const goldId = useId();
   return (
-    <svg
-      className={cx("nf-arc", className)}
-      viewBox={`0 0 ${String(arcGeometry.canvasWidth)} ${String(arcGeometry.canvasHeight)}`}
-      aria-hidden="true"
-      focusable="false"
-      data-testid="diary-arcs"
-    >
-      {geometry.zones.length === 0 && (
-        <path className="nf-arc__track" d={geometry.track.data} strokeWidth={geometry.strokeText} strokeLinecap="round" />
-      )}
-      {geometry.zoneCaps.map((cap, index) => (
-        <circle key={`zone-cap-${String(index)}`} className={`nf-arc__zone-cap nf-tone-${cap.tone}`} cx={cap.xText} cy={cap.yText} r={cap.radiusText} />
-      ))}
-      {geometry.zones.map((path, index) => (
-        <path key={`zone-${String(index)}`} className={`nf-arc__zone nf-tone-${path.tone}`} d={path.data} strokeWidth={geometry.strokeText} />
-      ))}
-      {geometry.fillCaps.map((cap, index) => (
-        <circle key={`fill-cap-${String(index)}`} className={`nf-arc__cap nf-tone-${cap.tone}`} cx={cap.xText} cy={cap.yText} r={cap.radiusText} />
-      ))}
-      {geometry.fill.map((path, index) => (
-        <path key={`fill-${String(index)}`} className={`nf-arc__fill nf-tone-${path.tone}`} d={path.data} strokeWidth={geometry.strokeText} />
-      ))}
-      {geometry.exceeded.map((path, index) => (
-        <path key={`exceeded-${String(index)}`} className="nf-arc__exceeded" d={path.data} strokeWidth="3" strokeLinecap="round" />
-      ))}
-    </svg>
+    <div className={cx("nf-wheel", `nf-wheel--${state}`)} data-testid="diary-wheel">
+      <div className="nf-wheel__press">
+        <div className="nf-wheel__float">
+          <span className="nf-wheel__plate" aria-hidden="true" />
+          <svg
+            className="nf-wheel__svg"
+            viewBox={`0 0 ${String(wheelGeometry.size)} ${String(wheelGeometry.size)}`}
+            aria-hidden="true"
+            focusable="false"
+          >
+            {state === "done" && (
+              <defs>
+                <linearGradient id={goldId} x2="100%" y2="100%">
+                  <stop offset="0%" className="nf-wheel__gold-stop" />
+                  <stop offset="50%" className="nf-wheel__gold-stop" />
+                  <stop offset="100%" className="nf-wheel__gold-stop" />
+                </linearGradient>
+              </defs>
+            )}
+            <g transform={`rotate(-90 ${String(center)} ${String(center)})`}>
+              {state !== "none" && (
+                <circle className="nf-wheel__track" {...circle} r={String(line.radius)} strokeWidth={String(line.track)} />
+              )}
+              {state !== "none" && geometry.sections.map(section => (
+                <circle
+                  key={`zone-${section.tone}`}
+                  className={`nf-wheel__zone nf-tone-${section.tone}`}
+                  {...circle}
+                  r={String(ring.radius)}
+                  strokeWidth={String(ring.stroke)}
+                  strokeDasharray={section.zone.dasharray}
+                  strokeDashoffset={section.zone.dashoffset}
+                />
+              ))}
+              {geometry.sections.map(
+                section =>
+                  section.fill !== null && (
+                    <circle
+                      key={`fill-${section.tone}`}
+                      className={`nf-wheel__fill nf-tone-${section.tone}`}
+                      {...circle}
+                      r={String(ring.radius)}
+                      strokeWidth={String(ring.stroke)}
+                      strokeDasharray={section.fill.dasharray}
+                      strokeDashoffset={section.fill.dashoffset}
+                    />
+                  ),
+              )}
+              {geometry.sections.map(
+                section =>
+                  section.excess !== null && (
+                    <circle
+                      key={`excess-${section.tone}`}
+                      className="nf-wheel__excess"
+                      data-testid={`diary-wheel-excess-${section.tone}`}
+                      {...circle}
+                      r={String(excessRing.radius)}
+                      strokeWidth={String(excessRing.stroke)}
+                      strokeDasharray={section.excess.dasharray}
+                      strokeDashoffset={section.excess.dashoffset}
+                    />
+                  ),
+              )}
+              {geometry.calories !== null && (
+                <circle
+                  className={state === "done" ? "nf-wheel__line--gold" : "nf-wheel__line"}
+                  {...circle}
+                  r={String(line.radius)}
+                  strokeWidth={String(line.stroke)}
+                  strokeLinecap="round"
+                  stroke={state === "done" ? `url(#${goldId})` : undefined}
+                  strokeDasharray={geometry.calories.dasharray}
+                  strokeDashoffset={geometry.calories.dashoffset}
+                />
+              )}
+              {geometry.overflow !== null && (
+                <circle
+                  className="nf-wheel__overflow"
+                  data-testid="diary-wheel-overflow"
+                  {...circle}
+                  r={String(line.radius)}
+                  strokeWidth={String(line.stroke)}
+                  strokeLinecap="round"
+                  strokeDasharray={geometry.overflow.dasharray}
+                  strokeDashoffset={geometry.overflow.dashoffset}
+                />
+              )}
+            </g>
+          </svg>
+          {state === "done" && <span className="nf-wheel__rays" aria-hidden="true" />}
+          <div className="nf-wheel__center">{children}</div>
+        </div>
+      </div>
+      {action}
+    </div>
   );
 }
 

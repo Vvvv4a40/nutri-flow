@@ -3,6 +3,8 @@ import { cx } from "./cx";
 
 export type AppIconKind =
   | "diary"
+  | "calendar"
+  | "label"
   | "products"
   | "dishes"
   | "settings"
@@ -11,6 +13,7 @@ export type AppIconKind =
   | "target"
   | "more"
   | "microphone"
+  | "stop"
   | "plus"
   | "search"
   | "camera"
@@ -28,6 +31,8 @@ export type AppIconKind =
 const dot = (cx: number, cy: number, r: number) => <circle cx={cx} cy={cy} r={r} fill="currentColor" stroke="none" />;
 
 const shapes: Record<AppIconKind, ReactNode> = {
+  calendar: <><rect x="4" y="5.5" width="16" height="14.5" rx="3" /><path d="M4 10H20M8.5 3.5V7.5M15.5 3.5V7.5" /></>,
+  label: <path d="M4 8V6A2 2 0 0 1 6 4H8M16 4H18A2 2 0 0 1 20 6V8M20 16V18A2 2 0 0 1 18 20H16M8 20H6A2 2 0 0 1 4 18V16M8.5 9.5H15.5M8.5 12H15.5M8.5 14.5H12.5" />,
   diary: (
     <>
       <rect x="5" y="4" width="14" height="17" rx="3" />
@@ -71,6 +76,7 @@ const shapes: Record<AppIconKind, ReactNode> = {
       <path d="M6 10V12C6 15.3 8.7 18 12 18C15.3 18 18 15.3 18 12V10M12 18V22M8 22H16" />
     </>
   ),
+  stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,
   plus: <path d="M12 5V19M5 12H19" />,
   search: (
     <>

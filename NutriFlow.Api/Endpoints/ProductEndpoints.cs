@@ -313,7 +313,7 @@ internal static class ProductEndpoints
                 StatusCodes.Status404NotFound,
                 "product_not_found",
                 "Product not found.",
-                "Этого продукта уже нет в общей базе.")
+                "Этого продукта уже нет в каталоге.")
         };
     }
 

@@ -86,6 +86,7 @@ describe("captureText", () => {
     [today, "сегодня, 3 ноября"],
     ["2026-11-02", "вчера, 2 ноября"],
     ["2026-10-30", "30 октября"],
+    ["2025-11-03", "3 ноября 2025"],
   ])("the context names the day of the entry for %s", (date, expected) => {
     expect(diaryDay(date, today)).toBe(expected);
     expect(context("Diary", date, today)).toBe(

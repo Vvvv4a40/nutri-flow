@@ -128,7 +128,7 @@ describe("GoalForm", () => {
     );
     const { rerender } = render(renderDay(date));
 
-    fireEvent.click(await screen.findByRole("button", { name: /2200 килокалорий/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Цель 2\u00a0200\u00a0ккал. Изменить цель" }));
     fireEvent.click(within(await clearGoalDialog()).getByRole("button", { name: "Отключить" }));
 
     expect(await screen.findByRole("button", { name: /Задать цель/ })).not.toBeNull();
@@ -141,11 +141,11 @@ describe("GoalForm", () => {
     expect(changes).toEqual([{ method: "PUT", url: `/api/daily-goals/${date}`, goal: noGoal }]);
 
     rerender(renderDay(earlierDate));
-    expect(await screen.findByRole("button", { name: /2200 килокалорий/ })).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "Цель 2\u00a0200\u00a0ккал. Изменить цель" })).not.toBeNull();
     rerender(renderDay(nextDate));
     expect(await screen.findByRole("button", { name: /Задать цель/ })).not.toBeNull();
     rerender(renderDay(scheduledDate));
-    expect(await screen.findByRole("button", { name: /2400 килокалорий/ })).not.toBeNull();
+    expect(await screen.findByRole("button", { name: "Цель 2\u00a0400\u00a0ккал. Изменить цель" })).not.toBeNull();
     expect(changes).toHaveLength(1);
   });
 });

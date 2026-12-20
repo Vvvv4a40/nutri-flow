@@ -16,6 +16,7 @@ export function MealReview({
   session,
   canEnterNutrition,
   canEstimate,
+  enabled = true,
   onLine,
   onEstimate,
   ref,
@@ -24,6 +25,7 @@ export function MealReview({
   canEnterNutrition: boolean;
   // the server has a recognition service to estimate missing nutrition
   canEstimate: boolean;
+  enabled?: boolean;
   onLine: (line: captureText.ReviewLine) => unknown;
   onEstimate: () => unknown;
   ref?: Ref<HTMLElement>;
@@ -59,6 +61,7 @@ export function MealReview({
                 description={captureText.reviewLineDescription(line)}
                 hint={captureText.reviewLineHint(canEnterNutrition)}
                 testId="review-row"
+                enabled={enabled}
                 onClick={() => onLine(line)}
               >
                 <span className="nf-review__text">
@@ -79,7 +82,7 @@ export function MealReview({
           ))}
         </ul>
         {summary.estimated && (
-          <Caption testId="review-estimated">≈ — примерные значения, их подобрал AI. Нажмите на строку, чтобы поправить.</Caption>
+          <Caption testId="review-estimated">Знаком ≈ отмечены приблизительные значения. Нажмите на строку, чтобы их уточнить.</Caption>
         )}
       </section>
 
@@ -87,7 +90,7 @@ export function MealReview({
         <Notice
           tone="warning"
           testId="review-missing"
-          action={canEstimate ? <GhostButton text="Подобрать КБЖУ" testId="review-estimate" onClick={onEstimate} /> : undefined}
+          action={canEstimate ? <GhostButton text="Подобрать КБЖУ" testId="review-estimate" enabled={enabled} onClick={onEstimate} /> : undefined}
         >
           {captureText.missingNutrition(canEnterNutrition, canEstimate)}
         </Notice>

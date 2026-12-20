@@ -83,7 +83,7 @@ export function productLabels(product: Product): ProductLabel[] {
 export const hiddenNotice =
   "Другие пользователи не видят этот продукт: на него пожаловались или его скрыл администратор. Вы видите его, потому что добавляли его сами.";
 export const personalVersionNotice =
-  "Это ваша версия продукта с этим штрихкодом: в общей базе у него другие значения. Её видите только вы.";
+  "Это ваша версия продукта с этим штрихкодом: в каталоге у него другие значения. Её видите только вы.";
 export const sharedNotice = "Продукт увидят другие пользователи, без вашего имени. Фото этикетки останется только у вас.";
 
 // only a public page is worth showing: a photo of someone's label stays with its author, an own photo has no address
@@ -108,17 +108,17 @@ export function canReport(product: Product): boolean {
 
 export const chooseTitle = "Выбрать другой продукт";
 export const chooseExplanation =
-  "В общей базе несколько продуктов с этим названием. Выбранный будет подставляться и в следующие записи.";
+  "В каталоге несколько продуктов с этим названием. Выбранный будет подставляться и в следующие записи.";
 
 export function dishDescription(dish: SavedDish): string {
   return `${dish.name}. На 100 граммов: ${spokenNutrition(dish.nutritionPer100Grams)}. ${quality(dish.nutritionQuality)}`;
 }
 
 export const noOwnProducts =
-  "Здесь появятся продукты, которые вы добавили или записывали. Найдите продукт в общей базе по названию или добавьте свой.";
+  "Здесь появятся продукты, которые вы добавили или записывали. Найдите продукт в каталоге по названию или добавьте свой.";
 
 export function nothingFound(query: string): string {
-  return `В общей базе нет «${query}». Добавьте продукт вручную или по штрихкоду.`;
+  return `В каталоге нет «${query}». Добавьте продукт вручную или по штрихкоду.`;
 }
 
 export function mealDay(date: string, today: string): string {

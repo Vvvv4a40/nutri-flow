@@ -1,16 +1,14 @@
 import type { components } from "../api/schema";
 import { ApiException } from "../api/errors";
-import { addDays, parseIsoDate } from "./dates";
+import { addDays, calendarDay, lastDate, parseIsoDate } from "./dates";
 import * as nutritionText from "./nutritionText";
+import { dayState, effectiveGoal as wheelGoal, type DayState } from "./wheelGeometry";
 
 type Nutrition = components["schemas"]["NutritionResponse"];
 export type MealEntry = components["schemas"]["MealEntryResponse"];
 
 // texts of the diary screen
 export const loadFailed = "Данные на месте. Проверьте подключение к интернету и нажмите «Повторить».";
-
-const dayAndMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
-const weekdayDayAndMonth = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "long" });
 
 function localDate(iso: string): Date {
   const date = parseIsoDate(iso);
@@ -19,55 +17,135 @@ function localDate(iso: string): Date {
 }
 
 export function dateLabel(date: string, today: string): string {
-  const day = localDate(date);
-  if (date === today) return `Сегодня, ${dayAndMonth.format(day)}`;
-  if (date === addDays(today, -1)) return `Вчера, ${dayAndMonth.format(day)}`;
-  return weekdayDayAndMonth.format(day);
+  const label = calendarDay(date, today);
+  if (date === today) return `Сегодня, ${label}`;
+  if (date === addDays(today, -1)) return `Вчера, ${label}`;
+  return `${weekDay(date).weekday}, ${label}`;
 }
+
+export const weekLabel = "Дни дневника";
+const shortWeekday = new Intl.DateTimeFormat("ru-RU", { weekday: "short" });
+
+export function weekDay(iso: string) {
+  const date = localDate(iso);
+  return { weekday: shortWeekday.format(date), number: date.getDate() };
+}
+
+const lastWeekStart = addDays(lastDate, -6);
+
+export function weekDates(selected: string, today: string): string[] {
+  const recentStart = addDays(today, -5);
+  const tomorrow = addDays(today, 1);
+  const preferred = selected >= recentStart && selected <= tomorrow
+    ? recentStart
+    : addDays(selected, -((localDate(selected).getDay() + 6) % 7));
+  const start = preferred > lastWeekStart ? lastWeekStart : preferred;
+  return Array.from({ length: 7 }, (_, index) => addDays(start, index));
+}
+
+export function diaryTitle(date: string, today: string): string {
+  if (date === today) return "Сегодня";
+  if (date === addDays(today, -1)) return "Вчера";
+  if (date === addDays(today, 1)) return "Завтра";
+  return calendarDay(date, today);
+}
+
+export const calendarLabel = (date: string, today: string) => `Открыть календарь, ${dateLabel(date, today)}`;
+export const composerPrompt = "Что вы съели?";
+export const draftDateLabel = (date: string, selected: string) => `Запись за ${calendarDay(date, selected)}`;
+export const continueCapture = "Продолжить ввод";
+export const composerActions = { barcode: "Штрихкод", label: "Этикетка", dishes: "Сохранённое блюдо", submit: "Разобрать описание" } as const;
+export const diaryEntriesTitle = (date: string, today: string) => date === today
+  ? "Съедено сегодня"
+  : date === addDays(today, -1) ? "Съедено вчера" : `Записи за ${calendarDay(date, today)}`;
 
 // the goal is saved for its date, later days without their own goal take it over
-export function goalScope(date: string): string {
-  return `Действует с ${dayAndMonth.format(localDate(date))} и в следующие дни, пока не зададите другую.`;
+export function goalScope(date: string, today: string): string {
+  return `Действует с ${calendarDay(date, today)} и в следующие дни, пока не зададите другую.`;
 }
 
-// a goal of zero calories is no goal: the arc and the tiles show what was eaten
-export function effectiveGoal(goal: Nutrition | null | undefined): Nutrition | null {
-  return goal !== null && goal !== undefined && goal.calories > 0 ? goal : null;
-}
+// a goal of zero calories is no goal: the wheel shows what was eaten
+export const effectiveGoal = wheelGoal;
 
 export interface DiaryHeadline {
-  value: string;
+  state: DayState;
   caption: string;
+  value: string;
   spoken: string;
-  exceeded: boolean;
 }
 
-export function headline(consumed: Nutrition, goal: Nutrition | null | undefined): DiaryHeadline {
+const spokenUnits = new Intl.PluralRules("ru");
+
+function unit(amount: string, one: string, few: string, many: string): string {
+  const form = spokenUnits.select(Number(amount.replace(",", ".")));
+  return `${amount} ${form === "one" ? one : form === "many" ? many : few}`;
+}
+
+const spokenCalories = (value: number) => unit(nutritionText.amount(value), "килокалория", "килокалории", "килокалорий");
+const spokenGrams = (amount: string) => unit(amount, "грамм", "грамма", "граммов");
+
+// the centre of the wheel. shown is the calories of the frame while the number counts along its line; the spoken
+// text always tells the values of the day. without a goal the number is what was eaten, with one it is what is left
+// or the excess, and the plan done shows what was eaten
+export function headline(consumed: Nutrition, goal: Nutrition | null | undefined, shown = consumed.calories): DiaryHeadline {
   const target = effectiveGoal(goal);
+  const state = dayState(consumed, goal);
   if (target === null) {
     return {
-      value: nutritionText.kilocalories(consumed.calories),
-      caption: "ккал съедено",
-      spoken: `Съедено ${nutritionText.amount(consumed.calories)} килокалорий`,
-      exceeded: false,
+      state,
+      caption: "Съедено, ккал",
+      value: nutritionText.kilocalories(shown),
+      spoken: `Съедено ${spokenCalories(consumed.calories)}`,
     };
   }
 
-  const difference = nutritionText.tidy(target.calories - consumed.calories);
-  return difference >= 0
-    ? {
-        value: nutritionText.kilocalories(difference),
-        caption: "ккал осталось",
-        spoken: `Осталось ${nutritionText.amount(difference)} килокалорий`,
-        exceeded: false,
-      }
-    : {
-        value: `+${nutritionText.kilocalories(-difference)}`,
-        caption: "ккал сверх цели",
-        spoken: `Сверх цели ${nutritionText.amount(-difference)} килокалорий`,
-        exceeded: true,
+  const left = nutritionText.tidy(target.calories - consumed.calories);
+  switch (state) {
+    case "over":
+      return {
+        state,
+        caption: "Сверх цели",
+        value: `+${nutritionText.kilocalories(Math.max(0, nutritionText.tidy(shown - target.calories)))}`,
+        spoken: `Сверх цели ${spokenCalories(-left)}`,
       };
+    case "done":
+      return {
+        state,
+        caption: "План выполнен",
+        value: nutritionText.kilocalories(shown),
+        spoken: `План выполнен: съедено ${nutritionText.amount(consumed.calories)} из ${nutritionText.amount(target.calories)} килокалорий`,
+      };
+    default:
+      return {
+        state,
+        caption: "Осталось",
+        value: nutritionText.kilocalories(Math.max(0, nutritionText.tidy(target.calories - shown))),
+        spoken: `Осталось ${spokenCalories(left)}`,
+      };
+  }
 }
+
+export interface GoalAction {
+  text: string;
+  description: string;
+}
+
+// the wheel is the way into the goal; the spoken name starts with the visible text so voice control finds it
+export function goalAction(goal: Nutrition | null | undefined): GoalAction {
+  const target = effectiveGoal(goal);
+  if (target === null) return { text: "Задать цель", description: "Задать цель" };
+  const amount = `${nutritionText.kilocalories(target.calories)}\u00a0ккал`;
+  return { text: `цель ${amount}`, description: `Цель ${amount}. Изменить цель` };
+}
+
+export const goalHint = "Калории и доли белков, жиров и углеводов";
+export const summaryLabel = "Итоги дня";
+export const nutrientsLabel = "Белки, жиры и углеводы";
+export const nutrientNames = { protein: "Белки", fat: "Жиры", carbs: "Углеводы" } as const;
+export function weekProgress(shares: ReadonlyArray<{ tone: keyof typeof nutrientNames; fraction: number }>): string {
+  return shares.map(({ tone, fraction }) => `${nutrientNames[tone]} ${String(Math.round(fraction * 100))} %`).join(", ") + " от цели";
+}
+export const smallNutrientExcess = "Перебор < 0,5 г";
 
 export interface MacroProgressText {
   amount: string;
@@ -78,14 +156,16 @@ export interface MacroProgressText {
 
 export function macro(name: string, consumed: number, goal: number | null | undefined): MacroProgressText {
   const amount = nutritionText.macroAmount(consumed);
-  let description = `${name}: съедено ${amount} граммов. ${goal === null || goal === undefined ? "Цель не задана" : `Цель ${nutritionText.macroAmount(goal)} граммов`}`;
+  let description = `${name}: съедено ${spokenGrams(amount)}. ${goal === null || goal === undefined ? "Цель не задана" : `Цель ${spokenGrams(nutritionText.macroAmount(goal))}`}`;
   let excess: string | null = null;
   if (goal !== null && goal !== undefined && nutritionText.tidy(consumed - goal) > 0) {
     const over = nutritionText.macroAmount(consumed - goal);
     // less than half a gram over reads as «+0», which says nothing
     if (over !== "0") {
       excess = `+${over}`;
-      description += `. Превышение на ${over} граммов`;
+      description += `. Превышение на ${unit(over, "грамм", "грамма", "граммов")}`;
+    } else {
+      description += ". Превышение менее половины грамма";
     }
   }
 
@@ -110,9 +190,13 @@ export function entriesSummary(entries: readonly MealEntry[]): string {
 }
 
 // «≈» marks an estimate and «?» unknown quality next to the calories of an entry
-export function entryCalories(entry: MealEntry): string {
+export function entryCalories(entry: MealEntry, showUnit = true): string {
   const mark = entry.quality === "Estimated" ? "≈ " : entry.quality === "Exact" || entry.quality === "Verified" ? "" : "? ";
-  return `${mark}${nutritionText.kilocalories(entry.nutrition.calories)} ккал`;
+  return `${mark}${nutritionText.kilocalories(entry.nutrition.calories)}${showUnit ? " ккал" : ""}`;
+}
+
+export function entryWeight(entry: MealEntry): string {
+  return `${nutritionText.amount(entry.weightInGrams)}\u00a0г${entry.quality === "Estimated" ? ", оценка" : ""}`;
 }
 
 export function entryDescription(entry: MealEntry): string {

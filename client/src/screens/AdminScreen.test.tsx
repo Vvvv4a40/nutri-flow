@@ -200,6 +200,7 @@ describe("AdminScreen", () => {
     fireEvent.change(screen.getByTestId("admin-invite-note"), { target: { value: "Для Анны" } });
     fireEvent.click(screen.getByTestId("admin-invite-create"));
     expect((await screen.findByTestId("admin-invite-code")).textContent).toBe(invite.code);
+    expect(within(screen.getByTestId("admin-invite")).getByText("Приглашение создано")).not.toBeNull();
     expect(requests.find(request => request.method === "POST")?.body).toEqual({ maxUses: 2, expiresInDays: 14, note: "Для Анны" });
 
     fireEvent.click(screen.getByTestId("admin-invite-copy"));
@@ -217,6 +218,7 @@ describe("AdminScreen", () => {
       expect(requests.some(request => request.path === "/api/admin/invites/3/disable")).toBe(true);
       expect(screen.queryByTestId("admin-invite-copy")).toBeNull();
       expect(screen.queryByTestId("admin-invite-copy-link")).toBeNull();
+      expect(screen.queryByText("Приглашение создано")).toBeNull();
     });
   });
 });

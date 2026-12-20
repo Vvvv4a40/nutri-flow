@@ -97,14 +97,19 @@ export function GhostButton({
   );
 }
 
-export function IconButton({ icon, description, onClick, testId, className }: Pressable & { icon: AppIconKind; description: string }) {
-  const press = usePress(onClick);
+export function IconButton({ icon, description, enabled = true, onClick, testId, className }: Pressable & {
+  icon: AppIconKind;
+  description: string;
+  enabled?: boolean;
+}) {
+  const press = usePress(enabled ? onClick : undefined);
   return (
     <button
       type="button"
       className={cx("nf-icon-button", className)}
       aria-label={description}
       title={description}
+      disabled={!enabled}
       data-testid={testId}
       onClick={press}
     >

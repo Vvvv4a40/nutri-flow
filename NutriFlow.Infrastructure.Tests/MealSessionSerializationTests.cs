@@ -38,6 +38,16 @@ public sealed class MealSessionSerializationTests
         }
         """;
 
+    [Fact]
+    public void Serialize_OmitsTheDefaultCompositionFlagWithoutChangingStoredJson()
+    {
+        string previousJson = JsonNode.Parse(ValidDraftJson)!.ToJsonString();
+        MealDraft previous = MealDraftSerializer.Deserialize(previousJson);
+
+        Assert.False(Assert.Single(previous.Dishes).PreserveComposition);
+        Assert.Equal(previousJson, MealDraftSerializer.Serialize(previous));
+    }
+
     public static TheoryData<string> CorruptDrafts => new()
     {
         "not-json",

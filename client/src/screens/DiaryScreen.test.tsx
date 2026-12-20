@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createQueryClient } from "../api/queryClient";
 import { UiRoot } from "../ui/UiRoot";
 import { DiaryScreen } from "./DiaryScreen";
+import { weekDates } from "../lib/diaryText";
+import { today } from "../lib/dates";
 
 const nutrition = (calories: number) => ({ calories, proteinGrams: 10, fatGrams: 5, carbohydratesGrams: 20 });
 const entry = (id: number, name: string, revision = 0) => ({
@@ -15,11 +17,16 @@ const entry = (id: number, name: string, revision = 0) => ({
   revision,
 });
 
-function day(date: string, entries: ReturnType<typeof entry>[], goal: ReturnType<typeof nutrition> | null = nutrition(2000)) {
+function day(
+  date: string,
+  entries: ReturnType<typeof entry>[],
+  goal: ReturnType<typeof nutrition> | null = nutrition(2000),
+  consumed = nutrition(entries.length * 150),
+) {
   return Response.json({
     date,
     goal,
-    consumed: nutrition(entries.length * 150),
+    consumed,
     remaining: null,
     exceeded: null,
     entries,
@@ -50,11 +57,10 @@ function stubApi(handler: (call: Call) => Response | Promise<Response>) {
   return calls;
 }
 
-function renderDiary(date = "2026-11-10", onAddFood = vi.fn()) {
+function renderDiary(date = "2026-11-10", onAddFood = vi.fn(), onDateChange = vi.fn()) {
   // an own client per test, without the retry delay of the app: a failed read must show its error at once
   const client = createQueryClient();
   client.setDefaultOptions({ queries: { retry: false, staleTime: 0 } });
-  const onDateChange = vi.fn();
   const view = (selected: string) => (
     <QueryClientProvider client={client}>
       <UiRoot>
@@ -85,13 +91,78 @@ afterEach(() => {
 });
 
 describe("DiaryScreen", () => {
+  test("shows seven independently fetched days and lets the reader select one", async () => {
+    const selected = "2026-11-10";
+    const days = weekDates(selected, today());
+    const calls = stubApi(call => {
+      const value = /daily-progress\/([^?]+)/.exec(call.url)?.[1] ?? selected;
+      return day(value, [], nutrition(2200), { ...nutrition(400), proteinGrams: 5 });
+    });
+    const onDateChange = vi.fn();
+    renderDiary(selected, vi.fn(), onDateChange);
+
+    const strip = screen.getByRole("group", { name: "Дни дневника" });
+    expect(within(strip).getAllByRole("button")).toHaveLength(7);
+    await screen.findByTestId("diary-headline");
+    expect(new Set(calls.map(call => /daily-progress\/([^?]+)/.exec(call.url)?.[1]))).toEqual(new Set(days));
+    expect(within(strip).getByTestId(`diary-week-${selected}`).getAttribute("aria-pressed")).toBe("true");
+    const next = days.find(value => value !== selected);
+    fireEvent.click(within(strip).getByTestId(`diary-week-${String(next)}`));
+    expect(onDateChange).toHaveBeenCalledWith(next);
+  });
   test("shows the entries of the day with their summary", async () => {
     stubApi(() => day("2026-11-10", [entry(1, "Овсянка"), entry(2, "Кефир")]));
     renderDiary();
 
     expect(await screen.findAllByTestId("diary-entry")).toHaveLength(2);
     expect(screen.getByTestId("diary-entries-summary").textContent).toBe("2 записи · 300 ккал");
-    expect(screen.getByTestId("diary-headline").textContent).toContain("1 700");
+    expect(screen.getByTestId("diary-headline").textContent).toContain("1\u00a0700");
+    expect(screen.getByTestId("diary-headline").textContent).toContain("Осталось 1700 килокалорий");
+    expect(screen.getByTestId("diary-summary").dataset.state).toBe("normal");
+    expect(screen.getByTestId("diary-protein").textContent).toContain("10 / 10 г");
+    expect(screen.getByTestId("diary-goal").getAttribute("aria-label")).toBe("Цель 2\u00a0000\u00a0ккал. Изменить цель");
+  });
+
+  test("the wheel is the way to edit the current goal", async () => {
+    stubApi(() => day("2026-11-10", [entry(1, "Овсянка")]));
+    renderDiary();
+
+    fireEvent.click(await screen.findByTestId("diary-goal"));
+    expect(await screen.findByRole("dialog", { name: "Цель на день" })).not.toBeNull();
+  });
+
+  test("calorie and nutrient excess get separate marks and keep their spoken values", async () => {
+    stubApi(() => day("2026-11-10", [], nutrition(2200), { ...nutrition(2510), fatGrams: 9 }));
+    renderDiary();
+
+    expect((await screen.findByTestId("diary-summary")).dataset.state).toBe("over");
+    expect(screen.getByTestId("diary-headline").textContent).toContain("+310");
+    expect(screen.getByTestId("diary-headline").textContent).toContain("Сверх цели 310 килокалорий");
+    expect(screen.getByTestId("diary-wheel-overflow")).not.toBeNull();
+    expect(screen.getByTestId("diary-wheel-excess-fat")).not.toBeNull();
+    expect(screen.queryByTestId("diary-wheel-excess-protein")).toBeNull();
+    expect(screen.getByTestId("diary-fat").textContent).toContain("9 / 5 г");
+    expect(screen.getByTestId("diary-fat").textContent).toContain("Превышение на 4 грамма");
+  });
+
+  test("a small nutrient excess is named even when the two rounded amounts match", async () => {
+    stubApi(() => day("2026-11-10", [], nutrition(2200), { ...nutrition(1354), fatGrams: 5.3 }));
+    renderDiary();
+
+    const fat = await screen.findByTestId("diary-fat");
+    expect(within(fat).getByText("5 / 5 г")).not.toBeNull();
+    expect(within(fat).getByText("Перебор < 0,5 г")).not.toBeNull();
+    expect(fat.textContent).toContain("Превышение менее половины грамма");
+  });
+
+  test("the calorie tolerance alone marks the plan done, even when a nutrient is over", async () => {
+    stubApi(() => day("2026-11-10", [], nutrition(2200), { ...nutrition(2266), fatGrams: 9 }));
+    renderDiary();
+
+    expect((await screen.findByTestId("diary-summary")).dataset.state).toBe("done");
+    expect(screen.getByTestId("diary-headline").textContent).toContain("План выполнен: съедено 2266 из 2200 килокалорий");
+    expect(screen.queryByTestId("diary-wheel-overflow")).toBeNull();
+    expect(screen.getByTestId("diary-wheel-excess-fat")).not.toBeNull();
   });
 
   test("never shows another day's editable entries or goal while the selected day loads", async () => {
@@ -107,13 +178,13 @@ describe("DiaryScreen", () => {
     const { onDateChange, selectDate } = renderDiary();
     expect(await screen.findByText("Овсянка")).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Следующий день" }));
+    fireEvent.click(screen.getByTestId("diary-week-2026-11-11"));
     await waitFor(() => {
       expect(onDateChange).toHaveBeenCalledWith("2026-11-11");
     });
     selectDate("2026-11-11");
 
-    expect(screen.getByTestId("diary-date")).toHaveProperty("value", "2026-11-11");
+    expect(screen.getByTestId("diary-week-2026-11-11").getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText("Овсянка")).toBeNull();
     expect(screen.queryByTestId("diary-goal")).toBeNull();
     expect(screen.queryByTestId("diary-empty-add")).toBeNull();
@@ -121,7 +192,7 @@ describe("DiaryScreen", () => {
 
     finishNextDay();
     expect(await screen.findByText("Кефир")).not.toBeNull();
-    expect(screen.getByRole("button", { name: /Цель 2400 килокалорий/ })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Цель 2\u00a0400\u00a0ккал. Изменить цель" })).not.toBeNull();
     expect(screen.queryByTestId("diary-loading")).toBeNull();
   });
 
@@ -150,7 +221,9 @@ describe("DiaryScreen", () => {
     const { onAddFood } = renderDiary();
 
     expect(await screen.findByTestId("diary-empty")).not.toBeNull();
-    expect(screen.getByTestId("diary-goal").getAttribute("aria-label")).toBe("Сколько осталось? Задать цель");
+    expect(screen.getByTestId("diary-goal").getAttribute("aria-label")).toBe("Задать цель");
+    expect(screen.getByTestId("diary-calories").textContent).toContain("Съедено 0 килокалорий");
+    expect(screen.queryByTestId("diary-headline")).toBeNull();
     fireEvent.click(screen.getByTestId("diary-empty-add"));
     await waitFor(() => {
       expect(onAddFood).toHaveBeenCalledTimes(1);
@@ -165,10 +238,12 @@ describe("DiaryScreen", () => {
     expect(await screen.findByTestId("diary-error")).not.toBeNull();
 
     healthy = true;
+    screen.getByTestId("diary-retry").focus();
     fireEvent.click(screen.getByTestId("diary-retry"));
 
     expect(await screen.findByTestId("diary-entry")).not.toBeNull();
     expect(screen.queryByTestId("diary-error")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByTestId("diary-week-2026-11-10"));
   });
 
   test("deleting an entry sends its revision and reloads the day", async () => {
@@ -199,7 +274,7 @@ describe("DiaryScreen", () => {
     let reads = 0;
     stubApi(call => {
       if (call.method === "DELETE") return problem(412, "precondition_failed");
-      reads++;
+      if (call.url.includes("2026-11-10")) reads++;
       return day("2026-11-10", [entry(7, "Овсянка", reads > 1 ? 4 : 3)]);
     });
     renderDiary();

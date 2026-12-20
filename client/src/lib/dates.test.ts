@@ -13,7 +13,13 @@ describe("dates", () => {
     expect(addDays("2028-02-28", 1)).toBe("2028-02-29");
   });
 
-  test.each(["", "2026-02-30", "2026-13-01", "02.11.2026", "2026-1-1"])("%j is not a date", text => {
+  test("navigation stays inside the server's DateOnly range", () => {
+    expect(addDays("0001-01-01", -1)).toBe("0001-01-01");
+    expect(addDays("9999-12-31", 1)).toBe("9999-12-31");
+    expect(addDays("0004-02-29", 1)).toBe("0004-03-01");
+  });
+
+  test.each(["", "0000-01-01", "10000-01-01", "2026-02-30", "2026-13-01", "02.11.2026", "2026-1-1"])("%j is not a date", text => {
     expect(parseIsoDate(text)).toBeNull();
   });
 

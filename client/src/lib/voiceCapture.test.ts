@@ -351,6 +351,39 @@ describe("VoiceCapture", () => {
     expect(capture.text).toBe("гречка 150 г");
   });
 
+  test("opening an empty editor on a different day does not move a pending recording", async () => {
+    const { capture, voice, microphone, store } = await setUp();
+    capture.open("2026-11-10");
+    await voice.start();
+    microphone().begin();
+    voice.stop();
+    const pending = microphone().finish();
+    voice.leave();
+    capture.open("2026-11-11");
+    await pending;
+
+    expect(store.readDraft()).toMatchObject({ mealDate: "2026-11-10", text: "гречка 150 г" });
+  });
+
+  test("a late transcript cannot change a different draft and can be recovered without a second request", async () => {
+    const { capture, voice, microphone, server } = await setUp();
+    await voice.start();
+    microphone().begin();
+    voice.stop();
+    const pending = microphone().finish();
+    capture.setPurpose("CreateDish");
+    capture.setText("Салат");
+    await pending;
+    expect(capture.text).toBe("Салат");
+    expect(voice.canRetry).toBe(true);
+
+    capture.setText("");
+    capture.setPurpose("Diary");
+    await voice.retry();
+    expect(capture.text).toBe("гречка 150 г");
+    expect(server.requests).toHaveLength(1);
+  });
+
   test("a new recording starts clean", async () => {
     const { voice, microphone, server } = await setUp();
     server.failure = problem(502, "external_service_failed");

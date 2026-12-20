@@ -13,12 +13,14 @@ import { DishPreview } from "./DishPreview";
 // ref: the status takes the focus after a new calculation, it is the first thing to read
 export function SessionPreview({
   session,
+  enabled = true,
   onAddProduct,
   onRefresh,
   onAnswer,
   ref,
 }: {
   session: MealSession;
+  enabled?: boolean;
   // the name of an ingredient without nutrition, for a new catalog product
   onAddProduct: (name: string) => unknown;
   onRefresh: () => unknown;
@@ -58,7 +60,7 @@ export function SessionPreview({
                   </li>
                 ))}
               </ol>
-              <GhostButton text="Ответить на вопросы" className="nf-issues__action" testId="draft-answer" onClick={onAnswer} />
+              <GhostButton text="Ответить на вопросы" className="nf-issues__action" testId="draft-answer" enabled={enabled} onClick={onAnswer} />
             </>
           )}
           {issues.length > 0 && (
@@ -75,6 +77,7 @@ export function SessionPreview({
                         text="Добавить пищевую ценность"
                         className="nf-issues__action"
                         testId="draft-issue-add-product"
+                        enabled={enabled}
                         description={`Добавить пищевую ценность продукта «${issue.ingredientName}»`}
                         onClick={() => onAddProduct(issue.ingredientName ?? "")}
                       />
@@ -91,6 +94,7 @@ export function SessionPreview({
                     description="Обновить расчёт после добавления продуктов"
                     className="nf-issues__action"
                     testId="draft-refresh"
+                    enabled={enabled}
                     onClick={onRefresh}
                   />
                 </div>

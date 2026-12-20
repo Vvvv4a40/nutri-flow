@@ -52,6 +52,7 @@ export function CaptureScreen({
 }) {
   const runner = useRunner();
   useEmitter(capture);
+  useEmitter(voice);
   const capabilities = useQuery(capabilitiesQuery);
   const [error, setError] = useState<string | null>(null);
   const [editingWeight, setEditingWeight] = useState<captureText.ReviewLine | null>(null);
@@ -64,12 +65,16 @@ export function CaptureScreen({
   // where the focus goes after the next render, when the control that had it is gone
   const pendingFocus = useRef<"review" | "editor" | null>(focusReview === true ? "review" : null);
   const announcedSaveFailure = useRef(capture.saveFailed);
+  const voiceBusy = voice.phase !== "idle";
+  const loaded = capture.loaded;
 
   useEffect(() => {
-    void capture.load().then(() => {
-      capture.open(date);
-    });
-  }, [capture, date]);
+    void capture.load();
+  }, [capture]);
+
+  useEffect(() => {
+    if (loaded && !voiceBusy) capture.open(date);
+  }, [capture, date, loaded, voiceBusy]);
 
   useEffect(() => {
     const target = pendingFocus.current;
@@ -106,6 +111,7 @@ export function CaptureScreen({
             <ActionButton
               text="Повторить"
               testId="input-retry"
+              enabled={!voiceBusy}
               onClick={async () => {
                 await capture.load();
                 capture.open(date);
@@ -236,6 +242,7 @@ export function CaptureScreen({
           ref={reviewSection}
           session={session}
           canEnterNutrition
+          enabled={!voiceBusy}
           // the same switch as free text: without a recognition service the server cannot estimate either
           canEstimate={capabilities.data?.supportsFreeText !== false}
           onLine={lineActions}
@@ -251,6 +258,7 @@ export function CaptureScreen({
         <SessionPreview
           ref={statusCard}
           session={session}
+          enabled={!voiceBusy}
           onAddProduct={name => {
             setProductRequest({ name, initial: null, dishIndex: null });
           }}
@@ -276,20 +284,21 @@ export function CaptureScreen({
                   {pending.text}
                 </BodyText>
               </div>
-              <ActionButton text="Восстановить текст" testId="input-draft-restore" onClick={restore} />
+              <ActionButton text="Восстановить текст" testId="input-draft-restore" enabled={!voiceBusy} onClick={restore} />
             </>
           ) : (
             <ActionButton
               text="Повторить чтение"
               secondary
               testId="input-draft-reload"
+              enabled={!voiceBusy}
               onClick={() => {
                 capture.reloadDraft();
                 if (!capture.blocked) pendingFocus.current = "editor";
               }}
             />
           )}
-          <GhostButton text="Удалить сохранённый текст" danger testId="input-draft-discard" onClick={discard} />
+          <GhostButton text="Удалить сохранённый текст" danger testId="input-draft-discard" enabled={!voiceBusy} onClick={discard} />
         </Card>
       ) : (
         <>
@@ -298,6 +307,7 @@ export function CaptureScreen({
               <Segmented
                 label="Что записать"
                 options={purposes}
+                enabled={!voiceBusy}
                 selected={capture.purpose === "CreateDish" ? 1 : 0}
                 onSelect={index => {
                   capture.setPurpose(index === 1 ? "CreateDish" : "Diary");
@@ -336,7 +346,9 @@ export function CaptureScreen({
             />
             <div className="nf-composer__tools">
               {/* without a speech service on the server the chip would only lead to an error */}
-              {capabilities.data?.supportsSpeechTranscription === true && <VoiceInput voice={voice} />}
+              {capabilities.data?.supportsSpeechTranscription === true && (
+                <VoiceInput voice={voice} onBeforeStart={() => { capture.open(date); }} />
+              )}
               <Caption className="nf-composer__status" tone={capture.saveFailed ? "danger" : undefined} testId="input-save-status">
                 {capture.saveStatus}
               </Caption>
@@ -345,6 +357,7 @@ export function CaptureScreen({
                   text="Повторить сохранение"
                   className="nf-composer__retry"
                   testId="input-draft-retry"
+                  enabled={!voiceBusy}
                   onClick={() =>
                     runner.run(() => {
                       capture.retrySave();
@@ -360,6 +373,7 @@ export function CaptureScreen({
                 text={session === null ? "Разобрать описание" : "Отправить уточнение"}
                 secondary={session?.canConfirm === true}
                 progressKey="capture-submit"
+                enabled={!voiceBusy}
                 testId="input-submit"
                 onClick={submit}
               />
@@ -379,6 +393,7 @@ export function CaptureScreen({
                     icon="dishes"
                     description="Собрать из продуктов, ингредиенты из каталога и готовый вес"
                     testId="input-manual-dish"
+                    enabled={!voiceBusy}
                     onClick={() => {
                       setBuildingDish(true);
                     }}
@@ -391,14 +406,16 @@ export function CaptureScreen({
                   icon="products"
                   description="Продукт из каталога, найти и указать вес порции"
                   testId="input-manual-product"
+                  enabled={!voiceBusy}
                   onClick={onOpenProducts}
                 />
                 <Row
-                  title="Моё блюдо"
+                  title="Сохранённое блюдо"
                   subtitle="Порция сохранённого блюда"
                   icon="dishes"
-                  description="Моё блюдо, порция сохранённого блюда"
+                  description="Сохранённое блюдо, порция сохранённого блюда"
                   testId="input-saved-dishes"
+                  enabled={!voiceBusy}
                   onClick={onOpenDishes}
                 />
                   </>
@@ -406,7 +423,7 @@ export function CaptureScreen({
               </RowList>
             </>
           ) : (
-            <GhostButton text="Начать запись заново" danger className="nf-capture-restart" testId="draft-restart" onClick={restart} />
+            <GhostButton text="Начать запись заново" danger enabled={!voiceBusy} className="nf-capture-restart" testId="draft-restart" onClick={restart} />
           )}
         </>
       )}

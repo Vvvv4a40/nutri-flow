@@ -104,7 +104,7 @@ describe("catalogText", () => {
   });
 
   test("a missing product names the query and ways to add it", () => {
-    expect(nothingFound("рис")).toBe("В общей базе нет «рис». Добавьте продукт вручную или по штрихкоду.");
+    expect(nothingFound("рис")).toBe("В каталоге нет «рис». Добавьте продукт вручную или по штрихкоду.");
   });
 
   test("a dish description uses its saved nutrition and quality", () => {

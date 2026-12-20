@@ -7,7 +7,7 @@ import { Card } from "../components/Containers";
 import { Field } from "../components/Fields";
 import { FormPage } from "../components/FormPage";
 import { Caption, Overline } from "../components/Text";
-import { parseIsoDate } from "../lib/dates";
+import { parseIsoDate, today } from "../lib/dates";
 import * as diaryText from "../lib/diaryText";
 import { GoalEditor, describePreset, presets } from "../lib/goalEditor";
 import type { NutritionMacro } from "../lib/macroGoalAllocation";
@@ -119,7 +119,7 @@ export function GoalForm({
       onClose={onClose}
       footer={<ActionButton text="Сохранить цель" testId="goal-save" onClick={save} />}
     >
-      <Caption testId="goal-scope">{diaryText.goalScope(date)}</Caption>
+      <Caption testId="goal-scope">{diaryText.goalScope(date, today())}</Caption>
       <Card className="nf-goal-calories">
         <Overline>Калории</Overline>
         <Field

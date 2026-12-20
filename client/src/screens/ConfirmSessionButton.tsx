@@ -8,8 +8,10 @@ import { useEmitter, useRunner } from "../ui/uiContext";
 export function ConfirmSessionButton({
   capture,
   onConfirmed,
+  enabled = true,
 }: {
   capture: CaptureState;
+  enabled?: boolean;
   // the written calculation left the screen: the host shows the diary
   onConfirmed: (result: ConfirmResult) => Promise<void> | void;
 }) {
@@ -50,7 +52,7 @@ export function ConfirmSessionButton({
   return (
     <ActionButton
       text={captureText.confirmText(session)}
-      enabled={session.canConfirm}
+      enabled={enabled && session.canConfirm}
       className="nf-button--large"
       testId="draft-confirm"
       onClick={confirm}

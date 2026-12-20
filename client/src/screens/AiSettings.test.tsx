@@ -193,7 +193,7 @@ describe("AiSettings", () => {
       expect(screen.queryByTestId("settings-groq-key")).toBeNull();
     });
     await waitFor(() => {
-      expect(document.activeElement?.getAttribute("aria-label")).toBe("Распознавание");
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Лимиты и ключ Groq");
     });
     expect(screen.getByText("Ключ удалён. Распознавание вернулось к общему дневному лимиту.")).not.toBeNull();
   });

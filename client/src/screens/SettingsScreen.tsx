@@ -87,7 +87,7 @@ export function SettingsScreen({
           <Card testId="settings-admin">
             <BodyText muted>Жалобы на продукты, расхождения по штрихкодам и приглашения.</BodyText>
             <ActionButton
-              text="Открыть администрирование"
+              text="Открыть панель"
               secondary
               testId="settings-admin-open"
               // the module is loaded inside the action: a slow network shows the spinner, a failed load the error dialog

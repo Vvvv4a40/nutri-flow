@@ -35,6 +35,16 @@
     --date-background: #111114;
     --date-foreground: #F5F5F7;
     --date-pressed: #26262C;
+    --gold: #F3D48A;
+    --gold-bright: #FFF1C2;
+    --gold-deep: #B8842C;
+    --wheel-line: #FFFFFF;
+    --wheel-plate: #0B0B0F;
+    --wheel-plate-lit: #1F1F27;
+    --wheel-disk: #121217;
+    --wheel-disk-lit: #26262F;
+    --wheel-sheen: #FFFFFF;
+    --wheel-shadow: #000000;
 
     --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
     /* numerals and headings; the body text stays in the system font */
@@ -51,6 +61,10 @@
     --motion-base: 320ms;
     --motion-slow: 700ms;
     --motion-draw: 1300ms;
+    /* slow breathing, background glow and gold shimmer */
+    --ease-drift: cubic-bezier(0.37, 0, 0.63, 1);
+    --motion-breathe: 7s;
+    --motion-drift: 15s;
     --font-medium: 500;
     --screen-padding: 20px;
     --block-gap: 16px;
@@ -115,6 +129,8 @@
 
 .nf-overline {
     margin: 0;
+    overflow-wrap: anywhere;
+    hyphens: auto;
     color: var(--highlight);
     font-size: 0.75rem;
     font-weight: var(--font-medium);
@@ -589,7 +605,12 @@
     cursor: pointer;
 }
 
-.nf-row:active {
+.nf-row:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.nf-row:active:not(:disabled) {
     background-color: var(--surface-pressed);
 }
 
@@ -667,7 +688,9 @@
     background: color-mix(in srgb, currentColor 15%, transparent);
     font-size: 0.75rem;
     font-weight: var(--font-medium);
-    white-space: nowrap;
+    /* one line while it fits; a long label at a large system font wraps inside its container instead of overflowing */
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 /* muted text on a tinted badge is the darker muted colour, not subtle: small text keeps 4.5:1 */
@@ -783,43 +806,6 @@
     font-size: 0.9375rem;
 }
 
-.nf-arc {
-    display: block;
-    width: 100%;
-    height: auto;
-}
-
-.nf-arc__track {
-    fill: none;
-    stroke: var(--surface-pressed);
-}
-
-/* the goal under what was eaten: a solid pale colour, so the rounded end does not darken where it overlaps its zone */
-.nf-arc__zone {
-    fill: none;
-    stroke: var(--surface-pressed);
-    stroke: color-mix(in srgb, currentColor 32%, var(--surface));
-}
-
-.nf-arc__zone-cap {
-    fill: var(--surface-pressed);
-    fill: color-mix(in srgb, currentColor 32%, var(--surface));
-}
-
-.nf-arc__fill {
-    fill: none;
-    stroke: currentColor;
-}
-
-.nf-arc__cap {
-    fill: currentColor;
-}
-
-.nf-arc__exceeded {
-    fill: none;
-    stroke: var(--danger);
-}
-
 .nf-swatch {
     display: block;
     flex: none;
@@ -928,8 +914,12 @@
     font-weight: 700;
 }
 
-.nf-shell__avatar:active {
+.nf-shell__avatar:active:not(.nf-shell__avatar--static) {
     background: var(--surface-pressed);
+}
+
+.nf-shell__avatar--static {
+    cursor: default;
 }
 
 .nf-shell__body {
@@ -1005,7 +995,7 @@
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     align-items: center;
-    padding: 6px 6px calc(env(safe-area-inset-bottom) + 8px);
+    padding: 3px 8px calc(env(safe-area-inset-bottom) + 9px);
     background: var(--nav-background);
 }
 
@@ -1018,10 +1008,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
-    min-height: 64px;
-    padding: 6px 0;
+    min-height: 52px;
+    padding: 4px 0;
     border: 0;
     border-radius: 18px;
     background: transparent;
@@ -1031,7 +1021,12 @@
     touch-action: manipulation;
 }
 
-.nf-nav__tab:active {
+.nf-nav__tab:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.nf-nav__tab:active:not(:disabled) {
     background: var(--nav-pressed);
 }
 
@@ -1039,8 +1034,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 56px;
-    height: 30px;
+    width: 44px;
+    height: 24px;
     border-radius: 15px;
 }
 
@@ -1078,13 +1073,12 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 56px;
-    height: 56px;
+    width: 54px;
+    height: 54px;
     padding: 0;
     border: 0;
     border-radius: 50%;
     background: var(--fab-background);
-    box-shadow: 0 4px 16px color-mix(in srgb, var(--fab-background) 28%, transparent);
     color: var(--fab-foreground);
     cursor: pointer;
     touch-action: manipulation;
@@ -1145,8 +1139,10 @@
     margin: 0;
     overflow: hidden;
     color: var(--text-primary);
-    font-size: 1.25rem;
-    font-weight: 700;
+    font-family: var(--font-display);
+    font-size: min(1.125rem, 7vw);
+    font-weight: var(--font-medium);
+    line-height: 1.25;
     overflow-wrap: anywhere;
 }
 
@@ -1339,6 +1335,7 @@
 
 .nf-section-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
@@ -1391,8 +1388,9 @@
 .nf-welcome__title {
     margin: 0;
     color: var(--text-primary);
-    font-size: min(2.75rem, 16vw);
-    font-weight: 700;
+    font-family: var(--font-display);
+    font-size: min(2.5rem, 11vw);
+    font-weight: var(--font-medium);
     letter-spacing: -0.03em;
     line-height: 1.1;
 }
@@ -1445,8 +1443,10 @@
 .nf-auth__title {
     margin: 0;
     color: var(--highlight);
-    font-size: min(1.75rem, 9vw);
-    font-weight: 700;
+    font-family: var(--font-display);
+    font-size: min(1.5rem, 8vw);
+    font-weight: var(--font-medium);
+    overflow-wrap: anywhere;
     line-height: 1.2;
 }
 
@@ -1538,7 +1538,7 @@
     outline: none;
 }
 
-/* today's limits of the recognition: the rows of the diary macros, without the dots */
+/* today's recognition limits */
 .nf-ai-usage {
     display: flex;
     flex-direction: column;
@@ -1560,184 +1560,751 @@
 
 /* diary: date pill, summary panel, macro bars */
 
-.nf-date-pill {
-    display: flex;
-    align-items: center;
-    border-radius: 26px;
-    background: var(--date-background);
-    color: var(--date-foreground);
+/* Diary header, calendar and the fixed-width week strip. */
+.nf-shell__header--date {
+    padding: calc(env(safe-area-inset-top) + 12px) var(--screen-padding) 4px;
 }
 
-/* a pill in the card colour needs an outline to stand out from the page, a coloured one does not */
-.nf-date-pill--outlined {
-    box-shadow: inset 0 0 0 1px var(--stroke);
-}
-
-.nf-date-pill__step {
-    color: var(--date-foreground);
-}
-
-.nf-date-pill__step:active,
-.nf-date-pill__current:has(input:active) {
-    background: var(--date-pressed);
-}
-
-.nf-date-pill__current {
-    position: relative;
-    display: flex;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
-    min-width: 0;
-    min-height: var(--touch-target);
-    padding: 6px 12px;
-    border-radius: 16px;
-    color: var(--date-foreground);
-    font-size: 1rem;
-    font-weight: var(--font-medium);
-    text-align: center;
-}
-
-/* ios opens its date wheel only for a tap on the input itself, a call from script is ignored:
-   so the invisible input covers the date, and its 16 px keep safari from zooming the page */
-.nf-date-pill__input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    min-width: 0;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    font-size: 16px;
-    opacity: 0;
-    cursor: pointer;
-    touch-action: manipulation;
-    -webkit-appearance: none;
-    appearance: none;
-}
-
-/* chrome opens its calendar only from this indicator, so it takes the whole input */
-.nf-date-pill__input::-webkit-calendar-picker-indicator {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    cursor: pointer;
-}
-
-.nf-date-pill__step:focus-visible,
-.nf-date-pill__current:has(input:focus-visible) {
-    outline: 3px solid var(--date-foreground);
-    outline-offset: -3px;
-}
-
-.nf-diary-summary {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding: var(--card-padding);
-}
-
-.nf-diary-hero {
-    position: relative;
-}
-
-.nf-diary-hero__center {
-    position: absolute;
-    inset: auto 0 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-}
-
-/* the number keeps its size with large system text: it has to fit inside the arc */
-.nf-diary-hero__value {
-    margin: 0;
-    color: var(--highlight);
-    font-family: var(--font-display);
-    font-size: 40px;
-    font-weight: 400;
-    letter-spacing: -1.2px;
-    line-height: 1.05;
-    white-space: nowrap;
-}
-
-.nf-diary-hero__value--exceeded {
-    color: var(--danger);
-}
-
-.nf-diary-stats {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.nf-shell--diary .nf-shell__body {
     gap: 10px;
 }
 
-.nf-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 10px 14px;
-    border-radius: var(--button-radius);
-    background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+.nf-shell--diary .nf-shell__bottom::before {
+    position: absolute;
+    inset: -32px 0 100%;
+    content: "";
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--nav-background));
 }
 
-/* the icon moves to its own line when a long goal or large system text needs the whole width */
-.nf-stat--action {
-    flex-direction: row;
-    flex-wrap: wrap;
+.nf-shell--diary .nf-nav {
+    box-shadow: none;
+}
+
+.nf-diary-calendar {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    color: var(--text-primary);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--stroke);
+}
+
+.nf-diary-calendar input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    border: 0;
+    opacity: 0;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.nf-diary-calendar input::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+.nf-diary-calendar:has(input:focus-visible),
+.nf-diary-week__day:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.nf-diary-week {
+    container-type: inline-size;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+}
+
+.nf-diary-week__day {
+    display: flex;
+    min-height: 56px;
+    min-width: 0;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 0;
+    border: 0;
+    border-radius: 14px;
+    color: var(--muted);
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color var(--motion-fast) var(--ease-out), scale var(--motion-fast) var(--ease-press);
 }
 
-.nf-stat--wide {
-    grid-column: 1 / -1;
+.nf-diary-week__day[aria-current="date"] {
+    color: var(--text-primary);
+    font-weight: 650;
 }
 
-.nf-stat__text {
-    display: flex;
-    flex-direction: column;
+.nf-diary-week__day--selected {
+    color: var(--text-primary);
+    background: var(--surface-raised);
+    box-shadow: inset 0 0 0 1px var(--stroke);
+}
+
+.nf-diary-week__day:active {
+    scale: 0.94;
+}
+
+.nf-diary-week__bars {
+    display: grid;
+    width: min(28px, 72%);
     gap: 2px;
 }
 
-/* with large system text the unit moves under the number instead of breaking letter by letter */
-.nf-stat__amount {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    column-gap: 5px;
+.nf-diary-week__bars svg {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 
-.nf-stat__amount > .nf-caption {
+.nf-diary-week__track {
+    fill: color-mix(in srgb, currentColor 19%, var(--surface));
+}
+
+.nf-diary-week__label {
+    font-size: clamp(11px, 0.75rem, 15px);
+    text-align: center;
+    line-height: 1.15;
+}
+
+.nf-diary-week__label > span {
+    display: inline-block;
+}
+
+@container (max-width: 13rem) {
+    .nf-diary-week__label > span {
+        display: block;
+    }
+}
+
+@media (hover: hover) {
+    .nf-diary-week__day:hover,
+    .nf-diary-calendar:hover {
+        background: var(--surface-pressed);
+    }
+}
+
+.nf-day__wheel {
+    translate: var(--wheel-drag, 0px);
+}
+
+.nf-day__wheel--swipe {
+    touch-action: pan-y;
+    user-select: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nf-diary-week__day {
+        transition: none;
+    }
+
+    .nf-diary-week__day:active {
+        scale: none;
+    }
+}
+
+/* the day: the wheel of calories and nutrients on a soft glow, then the nutrients against their goals. One arrival
+   for the whole block: the wheel grows in, its lines draw and the number counts along (DiarySummary drives the lines,
+   the numbers and the bars through useTween); afterwards only the slow breath of the wheel and the drift of the glow */
+
+.nf-day {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    padding-top: 6px;
+    animation: nf-day-in var(--motion-slow) var(--ease-out) both;
+}
+
+@keyframes nf-day-in {
+    from {
+        opacity: 0;
+    }
+}
+
+/* the glow spans the screen, its edges fade out: blurred colour never ends on a hard line and never scrolls sideways */
+.nf-day__glow {
+    position: absolute;
+    z-index: -1;
+    top: -64px;
+    left: calc(-1 * var(--screen-padding));
+    right: calc(-1 * var(--screen-padding));
+    height: 420px;
+    overflow: hidden;
+    pointer-events: none;
+    -webkit-mask-image: linear-gradient(180deg, transparent, black 22%, black 74%, transparent);
+    mask-image: linear-gradient(180deg, transparent, black 22%, black 74%, transparent);
+}
+
+/* three uneven patches in the colours of the nutrients, not a halo: each drifts on its own period */
+.nf-day__glow span {
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0.4;
+    filter: blur(44px);
+    transition: background-color var(--motion-slow) var(--ease-out);
+    animation: nf-glow-a var(--motion-drift) var(--ease-drift) infinite alternate;
+}
+
+.nf-day__glow span:nth-child(1) {
+    top: 76px;
+    left: calc(50% - 128px);
+    width: 172px;
+    height: 132px;
+    background: var(--protein);
+}
+
+.nf-day__glow span:nth-child(2) {
+    top: 150px;
+    left: calc(50% + 4px);
+    width: 130px;
+    height: 170px;
+    background: var(--carbs);
+    animation-name: nf-glow-b;
+    animation-duration: calc(var(--motion-drift) * 1.13);
+}
+
+.nf-day__glow span:nth-child(3) {
+    top: 244px;
+    left: calc(50% - 104px);
+    width: 186px;
+    height: 118px;
+    opacity: 0.3;
+    background: var(--fat);
+    animation-name: nf-glow-c;
+    animation-duration: calc(var(--motion-drift) * 0.93);
+}
+
+.nf-day--over .nf-day__glow span:nth-child(1) {
+    background: var(--danger);
+}
+
+.nf-day--over .nf-day__glow span:nth-child(2) {
+    background: color-mix(in srgb, var(--danger) 78%, var(--fat));
+}
+
+.nf-day--over .nf-day__glow span:nth-child(3) {
+    background: color-mix(in srgb, var(--danger) 55%, var(--wheel-shadow));
+}
+
+.nf-day--done .nf-day__glow span:nth-child(1) {
+    background: var(--gold);
+}
+
+.nf-day--done .nf-day__glow span:nth-child(2) {
+    background: var(--gold-deep);
+}
+
+.nf-day--done .nf-day__glow span:nth-child(3) {
+    opacity: 0.26;
+    background: var(--gold-bright);
+}
+
+html[data-theme="light"] .nf-day__glow span {
+    opacity: 0.22;
+}
+
+html[data-theme="light"] .nf-day__glow span:nth-child(3) {
+    opacity: 0.16;
+}
+
+@keyframes nf-glow-a {
+    to {
+        transform: translate(22px, 18px) rotate(25deg) scale(1.12);
+    }
+}
+
+@keyframes nf-glow-b {
+    to {
+        transform: translate(-24px, -26px) rotate(-20deg) scale(0.9);
+    }
+}
+
+@keyframes nf-glow-c {
+    to {
+        transform: translate(-20px, -20px) rotate(15deg) scale(1.1);
+    }
+}
+
+/* the burst of the plan done reaches past the wheel: it is cut at the sides of the column, not scrolled to */
+.nf-day__stage {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    overflow-x: clip;
+}
+
+.nf-wheel {
+    position: relative;
+    flex: none;
+    width: 244px;
+    height: 244px;
+    animation: nf-wheel-in var(--motion-slow) var(--ease-out) both;
+}
+
+@keyframes nf-wheel-in {
+    from {
+        transform: scale(0.9);
+    }
+}
+
+.nf-wheel__press,
+.nf-wheel__float {
+    position: absolute;
+    inset: 0;
+}
+
+.nf-wheel__press {
+    transition: transform var(--motion-fast) var(--ease-press);
+}
+
+.nf-wheel:has(> .nf-wheel__hit:active) .nf-wheel__press {
+    transform: scale(0.94);
+}
+
+/* the wheel breathes once it has drawn itself */
+.nf-wheel__float {
+    animation: nf-wheel-breathe var(--motion-breathe) var(--ease-drift) calc(var(--motion-base) + var(--motion-draw)) infinite alternate;
+}
+
+@keyframes nf-wheel-breathe {
+    to {
+        translate: 0 -4px;
+    }
+}
+
+/* volume comes from one light above: the plate is lit at the top and casts a soft shadow, no outlines */
+.nf-wheel__plate {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 16%, var(--wheel-plate-lit), var(--wheel-plate) 74%);
+    box-shadow: 0 36px 60px -22px color-mix(in srgb, var(--wheel-shadow) 95%, transparent);
+}
+
+html[data-theme="light"] .nf-wheel__plate {
+    box-shadow: 0 28px 44px -22px color-mix(in srgb, var(--wheel-shadow) 55%, transparent);
+}
+
+.nf-wheel__svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.nf-wheel__svg circle {
+    fill: none;
+}
+
+.nf-wheel__track {
+    stroke: color-mix(in srgb, var(--wheel-line) 16%, transparent);
+}
+
+/* the goal of a nutrient: its colour, pale and solid on the plate */
+.nf-wheel__zone {
+    stroke: color-mix(in srgb, currentColor 22%, var(--wheel-plate));
+}
+
+html[data-theme="light"] .nf-wheel__zone {
+    stroke: color-mix(in srgb, currentColor 7%, var(--wheel-plate-lit));
+}
+
+.nf-wheel__fill {
+    stroke: currentColor;
+}
+
+.nf-wheel__excess {
+    stroke: var(--danger);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--danger) 80%, transparent));
+}
+
+.nf-wheel__line {
+    stroke: var(--wheel-line);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--wheel-line) 70%, transparent));
+    transition: stroke var(--motion-slow) var(--ease-out);
+}
+
+html[data-theme="light"] .nf-wheel__line {
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--wheel-line) 22%, transparent));
+}
+
+.nf-wheel__overflow {
+    stroke: var(--danger);
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--danger) 85%, transparent));
+}
+
+.nf-wheel__line--gold {
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--gold) 62%, transparent));
+}
+
+/* the highlight travels along the same stroke that draws the calorie progress */
+.nf-wheel__gold-stop {
+    stop-color: var(--gold);
+    animation: nf-wheel-shimmer var(--motion-breathe) var(--ease-drift) infinite;
+}
+
+.nf-wheel__gold-stop:nth-child(2) {
+    animation-delay: calc(var(--motion-breathe) * -0.67);
+}
+
+.nf-wheel__gold-stop:nth-child(3) {
+    animation-delay: calc(var(--motion-breathe) * -0.34);
+}
+
+@keyframes nf-wheel-shimmer {
+    11% { stop-color: var(--gold-bright); }
+    36% { stop-color: var(--gold); }
+    66% { stop-color: var(--gold-deep); }
+}
+
+/* and rays part from the wheel once */
+.nf-wheel__rays {
+    position: absolute;
+    inset: -22px;
+    border-radius: 50%;
+    background: repeating-conic-gradient(var(--gold-bright) 0 1deg, transparent 1deg 12deg);
+    -webkit-mask-image: radial-gradient(circle, transparent 128px, black 129px, black 142px, transparent 143px);
+    mask-image: radial-gradient(circle, transparent 128px, black 129px, black 142px, transparent 143px);
+    opacity: 0;
+    pointer-events: none;
+    animation: nf-wheel-rays var(--motion-draw) var(--ease-out) calc(var(--motion-base) + var(--motion-draw)) both;
+}
+
+@keyframes nf-wheel-rays {
+    0% {
+        opacity: 0;
+        transform: scale(0.86);
+    }
+
+    25% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform: scale(1.2);
+        visibility: hidden;
+    }
+}
+
+/* the centre: a disk sunk into the ring, the ring lit from above */
+.nf-wheel__center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding-block-start: clamp(0px, calc(0.5rem - 8px), 8px);
+    text-align: center;
+}
+
+.nf-wheel__center::before {
+    content: "";
+    position: absolute;
+    inset: 39px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 18%, var(--wheel-disk-lit), var(--wheel-disk) 72%);
+    box-shadow:
+        0 10px 20px -6px color-mix(in srgb, var(--wheel-shadow) 65%, transparent),
+        inset 0 1px 0 color-mix(in srgb, var(--wheel-sheen) 9%, transparent);
+}
+
+html[data-theme="light"] .nf-wheel__center::before {
+    box-shadow: 0 9px 16px -7px color-mix(in srgb, var(--wheel-shadow) 42%, transparent);
+}
+
+.nf-wheel__center::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--wheel-sheen) 14%, transparent),
+        transparent 45%,
+        color-mix(in srgb, var(--wheel-shadow) 12%, transparent)
+    );
+    -webkit-mask-image: radial-gradient(circle, transparent 82.5px, black 83.5px, black 110.5px, transparent 111.5px);
+    mask-image: radial-gradient(circle, transparent 82.5px, black 83.5px, black 110.5px, transparent 111.5px);
+    pointer-events: none;
+}
+
+.nf-wheel__center > * {
+    position: relative;
+}
+
+/* the texts of the centre grow with the system text only as far as the disk allows */
+.nf-wheel__caption,
+.nf-wheel__goal {
+    max-width: 150px;
+    margin: 0;
+    font-size: clamp(12px, 0.8125rem, 18px);
+    line-height: 1.25;
+}
+
+.nf-wheel__caption {
+    color: var(--text-primary);
+}
+
+.nf-wheel__value {
+    margin: 0;
+    color: var(--highlight);
+    font-family: var(--font-display);
+    font-size: min(2.625rem, 46px);
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
+    white-space: nowrap;
+    transition: color var(--motion-slow) var(--ease-out);
+}
+
+.nf-wheel__value--long {
+    font-size: min(2.125rem, 36px);
+}
+
+.nf-wheel--over .nf-wheel__value {
+    color: var(--danger);
+}
+
+.nf-wheel--done .nf-wheel__number {
+    background: linear-gradient(180deg, var(--gold-bright), var(--gold) 58%, var(--gold-deep));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.nf-wheel__goal {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    /* Larger type wraps before it reaches the curved edge of the disk. */
+    max-width: clamp(120px, calc(184px - 2rem), 150px);
+    margin-top: 3px;
+    color: var(--muted);
     white-space: nowrap;
 }
 
-.nf-stat__value {
-    color: var(--text-primary);
-    font-size: 1.25rem;
-    font-weight: 700;
-}
-
-.nf-stat__value--prompt {
-    color: var(--accent);
-    font-size: 1.0625rem;
-}
-
-.nf-stat__icon {
+.nf-wheel__goal-icon {
     flex: none;
-    width: 1.125em;
-    height: 1.125em;
-    color: var(--subtle);
 }
 
-.nf-diary-macros {
+.nf-wheel__goal > span {
+    white-space: normal;
+}
+
+.nf-wheel--none .nf-wheel__goal {
+    max-width: 136px;
+    color: var(--accent);
+    font-weight: var(--font-medium);
+}
+
+/* the whole wheel is the way into the goal */
+.nf-wheel__hit {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.nf-wheel__hit:disabled {
+    pointer-events: none;
+}
+
+.nf-wheel__hit:active:not(:disabled) {
+    background: transparent;
+}
+
+.nf-wheel__hit:focus-visible {
+    outline-offset: 4px;
+}
+
+.nf-wheel:has(> .nf-wheel__hit:focus-visible) .nf-wheel__goal > span {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+@media (hover: hover) {
+    .nf-pressable.nf-wheel__hit:hover:not(:disabled) {
+        background: transparent;
+    }
+
+    .nf-wheel:has(> .nf-wheel__hit:hover) .nf-wheel__goal > span {
+        text-decoration: underline;
+        text-underline-offset: 0.2em;
+    }
+}
+
+/* the nutrients: what was eaten against the goal of each, in three columns; with large system text one per row */
+.nf-nutrients {
+    container-type: inline-size;
+    width: 100%;
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow:
+        inset 0 1px 0 color-mix(in srgb, var(--wheel-sheen) 10%, transparent),
+        inset 0 0 0 1px var(--stroke),
+        0 16px 30px -18px color-mix(in srgb, var(--wheel-shadow) 95%, transparent);
+}
+
+.nf-nutrients__list {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+    padding: 10px 4px 12px;
+    list-style: none;
+}
+
+.nf-nutrient {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 2px;
+    min-width: 0;
+    padding: 0 10px;
+}
+
+.nf-nutrient__name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1.3;
+}
+
+.nf-nutrient__mark {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 2.5px;
+    background: currentColor;
+}
+
+.nf-nutrient__value {
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    transition: color var(--motion-slow) var(--ease-out);
+}
+
+.nf-day--done .nf-nutrient__value {
+    color: var(--gold);
+}
+
+.nf-nutrient__value.nf-nutrient__value--over {
+    color: var(--danger);
+}
+
+.nf-nutrient__bar {
+    display: block;
+    margin-top: 5px;
+}
+
+.nf-nutrient__track {
+    fill: color-mix(in srgb, var(--wheel-line) 16%, transparent);
+}
+
+html[data-theme="light"] .nf-nutrient__track {
+    fill: color-mix(in srgb, var(--wheel-line) 8%, transparent);
+}
+
+.nf-nutrient__over-note {
+    color: var(--danger);
+    font-size: 0.75rem;
+    line-height: 1.3;
+}
+
+.nf-nutrient__fill {
+    fill: currentColor;
+}
+
+.nf-nutrient + .nf-nutrient {
+    border-left: 1px solid var(--stroke);
+}
+
+@container (max-width: 19rem) {
+    .nf-nutrients__list {
+        display: flex;
+        flex-direction: column;
+        padding: 4px 14px;
+    }
+
+    .nf-nutrient {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 2px 12px;
+        padding: 10px 0;
+    }
+
+    .nf-nutrient + .nf-nutrient {
+        border-top: 1px solid var(--stroke);
+        border-left: 0;
+    }
+
+    .nf-nutrient__bar,
+    .nf-nutrient__over-note {
+        flex-basis: 100%;
+    }
+}
+
+@container (max-width: 11rem) {
+    .nf-nutrient__name {
+        flex-basis: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nf-wheel:has(> .nf-wheel__hit:active) .nf-wheel__press {
+        transform: none;
+    }
+
+    .nf-day,
+    .nf-wheel,
+    .nf-wheel__float,
+    .nf-wheel__gold-stop,
+    .nf-day__glow span {
+        animation: none;
+    }
+
+    .nf-wheel__rays {
+        display: none;
+    }
+
+    .nf-wheel__press,
+    .nf-wheel__line,
+    .nf-wheel__value,
+    .nf-nutrient__value,
+    .nf-day__glow span {
+        transition: none;
+    }
 }
 
 .nf-macro-progress {
@@ -1746,7 +2313,7 @@
     gap: 8px;
 }
 
-/* with large system text the amount moves to its own line on the right instead of breaking the macro name */
+/* With large text the remaining allowance moves below the label. */
 .nf-macro-progress__caption {
     display: flex;
     flex-wrap: wrap;
@@ -1755,8 +2322,8 @@
 }
 
 .nf-macro-progress__caption .nf-text {
-    flex: 1 0 auto;
-    overflow-wrap: normal;
+    flex: 1 1 auto;
+    hyphens: auto;
 }
 
 .nf-macro-progress__amount {
@@ -1770,16 +2337,6 @@
     font-weight: var(--font-medium);
 }
 
-.nf-macro-progress__goal {
-    color: var(--muted);
-}
-
-.nf-macro-progress__excess {
-    margin-left: 8px;
-    color: var(--danger);
-    font-weight: var(--font-medium);
-}
-
 .nf-dot {
     flex: none;
     width: 8px;
@@ -1790,12 +2347,263 @@
 
 .nf-diary-entries {
     display: flex;
+    container-type: inline-size;
     flex-direction: column;
     gap: var(--block-gap);
 }
 
 .nf-diary-entries:focus {
     outline: none;
+}
+
+.nf-diary-entries {
+    position: relative;
+    margin-top: 10px;
+    padding-top: 14px;
+}
+
+.nf-diary-entries::before {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    content: "";
+    background: linear-gradient(90deg, transparent, var(--field-stroke) 28%, var(--field-stroke) 72%, transparent);
+}
+
+.nf-diary-entries__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 12px;
+    padding: 0 2px 5px;
+}
+
+.nf-diary-entries__header h2 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 1.0625rem;
+    font-weight: 650;
+    line-height: 1.25;
+}
+
+.nf-diary-entries__total,
+.nf-diary-row__weight {
+    color: var(--muted);
+    font-size: 0.8125rem;
+}
+
+.nf-diary-entries__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.nf-diary-entries__list > li + li {
+    border-top: 1px solid var(--stroke);
+}
+
+.nf-diary-row.nf-pressable {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 59px;
+    padding: 8px 2px;
+    text-align: start;
+}
+
+.nf-diary-row__ring {
+    flex: none;
+}
+
+.nf-diary-row__ring-track {
+    stroke: var(--surface-pressed);
+}
+
+.nf-diary-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.nf-diary-row__name {
+    color: var(--text-primary);
+    font-size: 0.975rem;
+    font-weight: var(--font-medium);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.nf-diary-row__calories {
+    color: var(--text-primary);
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 620;
+    white-space: nowrap;
+}
+
+@container (max-width: 13rem) {
+    .nf-diary-row.nf-pressable {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        row-gap: 3px;
+    }
+
+    .nf-diary-row__calories {
+        grid-column: 2;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+.nf-diary-composer {
+    container-type: inline-size;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    min-height: 54px;
+    gap: 0 1px;
+    padding: 4px 5px 4px 14px;
+    border-radius: 26px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--stroke);
+}
+
+.nf-diary-composer:focus-within {
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nf-diary-composer__editor {
+    display: flex;
+    align-items: center;
+    flex: 1 1 116px;
+    min-width: 0;
+}
+
+.nf-diary-composer textarea {
+    flex: 1;
+    field-sizing: content;
+    min-width: 0;
+    max-height: 7em;
+    margin: 0;
+    padding: 10px 2px;
+    resize: none;
+    border: 0;
+    outline: none;
+    color: var(--text-primary);
+    background: transparent;
+    font: inherit;
+    font-size: max(16px, 0.9375rem);
+    line-height: 1.35;
+}
+
+.nf-diary-composer textarea::placeholder {
+    color: var(--muted);
+    opacity: 1;
+}
+
+.nf-diary-composer__open {
+    flex: 1 1 116px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    color: var(--text-primary);
+    background: transparent;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+@container (max-width: 18.5rem) {
+    .nf-diary-composer__editor,
+    .nf-diary-composer__open {
+        flex-basis: 100%;
+    }
+}
+
+.nf-diary-composer .nf-icon-button,
+.nf-diary-composer .nf-voice-chip--compact,
+.nf-diary-composer__send {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 50%;
+}
+
+.nf-diary-composer .nf-icon-button:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.nf-diary-composer__send {
+    border: 0;
+    color: var(--text-primary);
+    background: transparent;
+    font: inherit;
+    font-size: 1.375rem;
+    cursor: pointer;
+}
+
+.nf-diary-composer__send:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.nf-diary-composer .nf-voice-chip--compact {
+    position: relative;
+    color: var(--on-accent);
+    background: var(--accent-fill);
+}
+
+.nf-voice-chip--compact > span[data-testid="voice-status"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.nf-diary-composer .nf-voice-chip--recording {
+    color: var(--on-accent);
+    background: var(--danger);
+}
+
+.nf-diary-composer .nf-voice-note,
+.nf-diary-composer__date,
+.nf-diary-composer__retry {
+    flex: 1 1 100%;
+    margin: 5px 0;
+}
+
+.nf-diary-composer .nf-voice-note--compact,
+.nf-diary-composer__date {
+    padding-inline: 6px;
+}
+
+.nf-diary-composer__retry {
+    min-height: 44px;
+    padding: 4px;
+    border: 0;
+    border-radius: 9px;
+    color: var(--danger);
+    background: transparent;
+    font: inherit;
+    text-align: start;
+}
+
+.nf-diary-composer :is(.nf-diary-composer__open, .nf-diary-composer__send, .nf-diary-composer__retry):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
 }
 
 .nf-loading {
@@ -1902,8 +2710,8 @@
     .nf-icon-button:hover,
     .nf-chip:hover,
     .nf-pressable:hover:not(:disabled),
-    .nf-row:hover,
-    .nf-shell__avatar:hover,
+    .nf-row:hover:not(:disabled),
+    .nf-shell__avatar:hover:not(.nf-shell__avatar--static),
     .nf-segmented__option--active:hover:not(:disabled) {
         background: var(--surface-pressed);
     }
@@ -1926,10 +2734,6 @@
         background: var(--fab-pressed);
     }
 
-    .nf-date-pill .nf-date-pill__step:hover,
-    .nf-date-pill__current:hover {
-        background: var(--date-pressed);
-    }
 }
 
 /* busy state */
@@ -2463,6 +3267,11 @@
     user-select: all;
 }
 
+.nf-admin-card__code--large {
+    flex-basis: 100%;
+    font-size: 1.5rem;
+}
+
 .nf-portion {
     display: flex;
     flex-direction: column;
@@ -2562,6 +3371,11 @@
 
 /* products and dishes */
 
+/* the frame is what the query measures: its width in rem shrinks as the system text grows */
+.nf-methods-frame {
+    container-type: inline-size;
+}
+
 .nf-methods {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
@@ -2586,6 +3400,25 @@
     font-weight: var(--font-medium);
     text-align: center;
     overflow-wrap: anywhere;
+}
+
+/* three tiles side by side no longer fit: a compact row each, so the results stay in view */
+@container (max-width: 20rem) {
+    .nf-methods {
+        grid-template-columns: 1fr;
+        gap: 6px;
+    }
+
+    .nf-method {
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 12px;
+        padding: 8px 12px;
+    }
+
+    .nf-method__title {
+        text-align: start;
+    }
 }
 
 .nf-barcode-result {

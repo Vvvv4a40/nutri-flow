@@ -51,7 +51,7 @@ export function AiSettings() {
   const showKey = ownKey !== undefined && (ownKey.isAvailable || ownKey.hasKey);
 
   return (
-    <section ref={section} className="nf-ai-settings" aria-label="Распознавание" tabIndex={-1}>
+    <section ref={section} className="nf-ai-settings" aria-label="Лимиты и ключ Groq" tabIndex={-1}>
       <SectionHeader title="Распознавание" />
       <Card testId="settings-ai">
         <Usage

@@ -32,6 +32,7 @@ export function Row({
   icon,
   description,
   hint,
+  enabled = true,
   onClick,
   testId,
 }: {
@@ -44,10 +45,11 @@ export function Row({
   // what a screen reader says for the whole row, with nutrition in words
   description: string;
   hint?: string | undefined;
+  enabled?: boolean;
   onClick?: PressHandler | undefined;
   testId?: string | undefined;
 }) {
-  const press = usePress(onClick);
+  const press = usePress(enabled ? onClick : undefined);
   // voice control finds a row by its visible title, so the spoken name always starts with it
   const accessibleName = description.toLocaleLowerCase("ru-RU").startsWith(title.toLocaleLowerCase("ru-RU"))
     ? description
@@ -58,6 +60,7 @@ export function Row({
       className={cx("nf-row", icon === undefined && "nf-row--plain")}
       aria-label={accessibleName}
       aria-description={hint}
+      disabled={!enabled}
       data-testid={testId}
       onClick={press}
     >

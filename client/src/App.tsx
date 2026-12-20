@@ -1,26 +1,32 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Account } from "./api/account";
 import * as accountApi from "./api/account";
-import { refreshSavedDishes } from "./api/catalog";
+import { refreshProducts, refreshSavedDishes, type Product } from "./api/catalog";
 import { refreshDiary } from "./api/diary";
 import type { ConfirmResult } from "./api/meals";
 import { dailyProgressQuery } from "./api/queries";
 import { AppShell, type ShellTab } from "./components/AppShell";
 import { ActionButton, GhostButton } from "./components/Buttons";
 import { Card, Notice } from "./components/Containers";
+import { DiaryCalendar } from "./components/DiaryCalendar";
 import { FormPage } from "./components/FormPage";
 import { BodyText, Overline } from "./components/Text";
 import { CaptureState, accountStore, serverMeals } from "./lib/captureState";
 import * as captureText from "./lib/captureText";
 import { today } from "./lib/dates";
+import { diaryTitle } from "./lib/diaryText";
 import { VoiceCapture } from "./lib/voiceCapture";
 import type { AppHost } from "./platform/host";
 import { CaptureScreen } from "./screens/CaptureScreen";
+import { BarcodeForm } from "./screens/BarcodeForm";
+import { DiaryComposer } from "./screens/DiaryComposer";
 import { ConfirmSessionButton } from "./screens/ConfirmSessionButton";
 import { DiaryScreen } from "./screens/DiaryScreen";
 import { DishesScreen } from "./screens/DishesScreen";
 import { ProductsScreen } from "./screens/ProductsScreen";
+import { LabelSourceForm } from "./screens/LabelSourceForm";
+import { ProductPortionForm } from "./screens/ProductPortionForm";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { UpdateBanner } from "./screens/UpdateBanner";
 import { useEmitter, useRunner } from "./ui/uiContext";
@@ -69,6 +75,8 @@ export function App({
   const [date, setDate] = useState(today);
   // the input opens for a calculation made in the catalog or the dishes: its sum or status is read first
   const [focusReview, setFocusReview] = useState(false);
+  const [quickForm, setQuickForm] = useState<"barcode" | "label" | null>(null);
+  const [quickPortion, setQuickPortion] = useState<Product | null>(null);
   const [showcase, setShowcase] = useState(() => Showcase !== null && new URLSearchParams(location.search).has("showcase"));
   // the food input outlives its screen: leaving the section keeps the typed text and the calculation
   const [store] = useState(() => accountStore(account.id, pendingMealSessionId, accountApi.setPendingMealSession));
@@ -79,6 +87,8 @@ export function App({
   }, [store]);
   // a recording being recognised reaches the text even after the user left the input
   const [voice] = useState(() => new VoiceCapture(capture));
+  const voicePhase = useSyncExternalStore(voice.subscribe, () => voice.phase);
+  const voiceBusy = voicePhase !== "idle";
   useEmitter(capture);
   const title = useRef<HTMLHeadingElement>(null);
   // a section change moves focus from the old controls (or the bottom navigation) into the new view
@@ -151,15 +161,17 @@ export function App({
 
   return (
     <AppShell
-      title={tab === "input" ? captureText.title(capture.session, capture.purpose) : titles[tab]}
+      title={tab === "input" ? captureText.title(capture.session, capture.purpose) : tab === "diary" ? diaryTitle(date, today()) : titles[tab]}
+      headerAction={tab === "diary" ? <DiaryCalendar date={date} onDateChange={setDate} /> : undefined}
       userName={account.email}
       selected={tab}
+      transcribing={voicePhase === "transcribing"}
       onSelect={select}
       titleRef={title}
       actionBar={
-        tab === "input" && capture.session !== null ? <ConfirmSessionButton capture={capture} onConfirmed={onConfirmed} /> : undefined
+        tab === "input" && capture.session !== null ? <ConfirmSessionButton capture={capture} onConfirmed={onConfirmed} enabled={!voiceBusy} /> : undefined
       }
-      banner={<UpdateBanner updates={host.updates} capture={capture} />}
+      banner={<UpdateBanner updates={host.updates} capture={capture} enabled={!voiceBusy} />}
     >
       {tab !== "input" && capture.blocked && (
         <Notice
@@ -179,10 +191,21 @@ export function App({
       {tab === "diary" ? (
         <DiaryScreen
           date={date}
+          voiceBusy={voiceBusy}
           onDateChange={setDate}
           onAddFood={() => {
             select("input");
           }}
+          composer={
+            <DiaryComposer date={date} capture={capture} voice={voice}
+              onOpenInput={() => { select("input"); }}
+              onReview={openStarted}
+              onQuickAction={action => {
+                if (action === "dishes") select("dishes");
+                else setQuickForm(action);
+              }}
+            />
+          }
         />
       ) : tab === "input" ? (
         <CaptureScreen
@@ -232,6 +255,34 @@ export function App({
             </Card>
           )}
         </SettingsScreen>
+      )}
+      {quickForm === "barcode" && (
+        <BarcodeForm capture={capture} date={date}
+          onStarted={() => {
+            setQuickForm(null);
+            openStarted();
+          }}
+          onProductAdded={() => refreshProducts(client)}
+          onClose={() => { setQuickForm(null); }}
+        />
+      )}
+      {quickForm === "label" && (
+        <LabelSourceForm
+          onSaved={async product => {
+            await refreshProducts(client);
+            setQuickPortion(product);
+          }}
+          onClose={() => { setQuickForm(null); }}
+        />
+      )}
+      {quickPortion !== null && (
+        <ProductPortionForm capture={capture} product={quickPortion} date={date}
+          onStarted={() => {
+            setQuickPortion(null);
+            openStarted();
+          }}
+          onClose={() => { setQuickPortion(null); }}
+        />
       )}
       {showcase && Showcase !== null && (
         <FormPage

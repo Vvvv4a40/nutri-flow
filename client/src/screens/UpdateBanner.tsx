@@ -6,7 +6,7 @@ import { useEmitter, useRunner } from "../ui/uiContext";
 const progressKey = "app-update";
 
 // lives in the shell, so an open form covers it until the form is closed; the live region exists before its text
-export function UpdateBanner({ updates, capture }: { updates: AppUpdates; capture: CaptureState }) {
+export function UpdateBanner({ updates, capture, enabled = true }: { updates: AppUpdates; capture: CaptureState; enabled?: boolean }) {
   const runner = useRunner();
   useEmitter(updates);
 
@@ -24,7 +24,7 @@ export function UpdateBanner({ updates, capture }: { updates: AppUpdates; captur
       {updates.updateAvailable && (
         <>
           <p className="nf-text nf-update__text">Доступна новая версия</p>
-          <ActionButton text="Обновить" progressKey={progressKey} testId="update-apply" onClick={apply} />
+          <ActionButton text="Обновить" progressKey={progressKey} testId="update-apply" enabled={enabled} onClick={apply} />
         </>
       )}
     </div>

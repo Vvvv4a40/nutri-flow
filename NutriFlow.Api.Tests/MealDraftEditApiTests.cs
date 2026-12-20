@@ -96,6 +96,46 @@ public sealed class MealDraftEditApiTests
     }
 
     [Fact]
+    public async Task SetWeight_AFullPortionStillBelongsToTheBatchAfterReloading()
+    {
+        MealDraft draft = new(
+            [new DishDraft("Каша", [new IngredientDraft("Каша", 200m, DataQuality.Estimated)],
+                200m, DataQuality.Estimated, [new PortionDraft(100m)])], []);
+        StubParser parser = new(draft);
+        await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
+        using HttpClient client = await factory.CreateSignedInClientAsync();
+        await AddProductAsync(factory, client, "Каша");
+        MealSessionResponse before = await CreateSessionAsync(factory, client);
+
+        using HttpResponseMessage first = await SetWeightAsync(client, before, 0, new { weightInGrams = 200m });
+        await ApiTestAssertions.AssertStatusAsync(factory, first, HttpStatusCode.OK);
+        MealSessionResponse fullPortion = await ReadAsync<MealSessionResponse>(first);
+        MealSessionResponse reloaded = await GetSessionAsync(factory, client, fullPortion.Id);
+        Assert.Equal(fullPortion.PreviewToken, reloaded.PreviewToken);
+        Assert.Equal(200m, Assert.Single(Assert.Single(reloaded.Dishes).Portions).WeightInGrams);
+
+        using HttpResponseMessage second = await SetWeightAsync(client, reloaded, 0, new { weightInGrams = 150m });
+        await ApiTestAssertions.AssertStatusAsync(factory, second, HttpStatusCode.OK);
+        MealSessionResponse after = await ReadAsync<MealSessionResponse>(second);
+        DishPreviewResponse dish = Assert.Single(after.Dishes);
+        IngredientPreviewResponse ingredient = Assert.Single(dish.Ingredients);
+        PortionPreviewResponse portion = Assert.Single(dish.Portions);
+
+        Assert.Equal(200m, ingredient.WeightInGrams);
+        Assert.Equal("Estimated", ingredient.WeightQuality);
+        Assert.Equal(200m, dish.FinalWeightInGrams);
+        Assert.Equal("Estimated", dish.FinalWeightQuality);
+        Assert.Equal(150m, portion.WeightInGrams);
+        Assert.Equal("Exact", portion.WeightQuality);
+        Assert.Equal("Estimated", portion.NutritionQuality);
+        AssertNutrition(dish.TotalNutrition!, 200m, 20m, 8m, 12m);
+        AssertNutrition(portion.Nutrition!, 150m, 15m, 6m, 9m);
+        Assert.Equal("Исправлено вручную: съеденная порция «Каша» — 150 г. Состав и готовый вес не изменились.", after.Messages.Last());
+        Assert.NotEqual(reloaded.PreviewToken, after.PreviewToken);
+        Assert.Equal(1, parser.CallCount);
+    }
+
+    [Fact]
     public async Task SetWeight_MultiIngredientPortionAboveFinalWeightReturnsValidationDetail()
     {
         MealDraft draft = new(

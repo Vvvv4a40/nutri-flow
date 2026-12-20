@@ -36,6 +36,23 @@ public sealed class ClientHostingTests
     }
 
     [Theory]
+    [InlineData("/")]
+    [InlineData("/reset-password")]
+    [InlineData("/register")]
+    public async Task ClientRoute_ReturnsThePageWithoutAuthentication(string path)
+    {
+        using WebRoot webRoot = new();
+        await using TestApiFactory factory = webRoot.CreateFactory();
+        using HttpClient anonymous = factory.CreateAnonymousClient();
+
+        using HttpResponseMessage response = await anonymous.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("<title>NutriFlow</title>", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("/missing.png")]
     [InlineData("/icons/missing.png")]
     [InlineData("/service-worker.js")]

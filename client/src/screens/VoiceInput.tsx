@@ -9,7 +9,7 @@ import { useEmitter, useRunner } from "../ui/uiContext";
 
 // speech goes straight into the field of the food input, the words are there to check before sending
 // (VoiceInput of the blazor client). it lives in the tools row under the field
-export function VoiceInput({ voice }: { voice: VoiceCapture }) {
+export function VoiceInput({ voice, compact = false, onBeforeStart }: { voice: VoiceCapture; compact?: boolean; onBeforeStart?: () => void }) {
   const runner = useRunner();
   useEmitter(voice);
   const last = useRef({ phase: voice.phase, recognised: voice.recognised, warned: false });
@@ -53,19 +53,27 @@ export function VoiceInput({ voice }: { voice: VoiceCapture }) {
   return (
     <>
       <Pressable
-        className={`nf-voice-chip${recording ? " nf-voice-chip--recording" : ""}`}
+        className={`nf-voice-chip${recording ? " nf-voice-chip--recording" : ""}${compact ? " nf-voice-chip--compact" : ""}`}
         description={voiceText.chipDescription(voice.phase)}
         hint="Распознанный текст появится в этом поле"
         testId="input-voice"
         onClick={() => {
-          if (voice.phase === "idle") return voice.start();
+          if (voice.phase === "idle") {
+            onBeforeStart?.();
+            return voice.start();
+          }
           if (recording) voice.stop();
           return undefined;
         }}
       >
-        {voice.phase === "transcribing" ? <Spinner /> : <AppIcon kind="microphone" size={20} />}
+        {voice.phase === "transcribing" ? <Spinner /> : <AppIcon kind={compact && recording ? "stop" : "microphone"} size={20} />}
         <span data-testid="voice-status">{voiceText.chip(voice.phase, voice.elapsedSeconds)}</span>
       </Pressable>
+      {compact && voice.phase !== "idle" && (
+        <p className="nf-caption nf-voice-note nf-voice-note--compact" aria-hidden="true">
+          {voiceText.chip(voice.phase, voice.elapsedSeconds)}
+        </p>
+      )}
       {voice.error !== null ? (
         <div className="nf-voice-note" role="alert">
           <Notice

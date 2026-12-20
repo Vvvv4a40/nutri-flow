@@ -206,7 +206,7 @@ function DisagreementCard({ disagreement }: { disagreement: AdminDisagreement })
   return (
     <ProductCard
       product={disagreement.product}
-      valuesLabel="В общей базе:"
+      valuesLabel="В каталоге:"
       testId="admin-disagreement"
       firstAction={
         <GhostButton
@@ -266,13 +266,14 @@ function ProductsPart() {
       ) : products.data === undefined ? (
         <Loading />
       ) : products.data.length === 0 ? (
-        <EmptyState icon="search" title="Ничего не найдено" message={`В общей базе нет «${searched}».`} testId="admin-search-empty" />
+        <EmptyState icon="search" title="Ничего не найдено" message={`В каталоге нет «${searched}».`} testId="admin-search-empty" />
       ) : (
         // the results of the previous query stay dimmed until the next ones arrive
         <div
           className={products.isPlaceholderData ? "nf-admin__results nf-admin__results--stale" : "nf-admin__results"}
           aria-busy={products.isPlaceholderData}
         >
+          <SectionHeader title="Найденные продукты" detail={String(products.data.length)} />
           {products.data.map(product => (
             <ProductCard key={product.id} product={product} testId="admin-product" />
           ))}
@@ -288,6 +289,7 @@ function InvitesPart() {
   const invites = useQuery(admin.invitesQuery);
   const [input, setInput] = useState<adminText.InviteInput>({ maxUses: "1", days: "14", note: "" });
   const [errors, setErrors] = useState<adminText.InviteErrors>({});
+  const [createdId, setCreatedId] = useState<Invite["id"] | null>(null);
   const fields = useRef<Partial<Record<keyof adminText.InviteInput, HTMLInputElement | null>>>({});
   const now = new Date();
 
@@ -307,6 +309,8 @@ function InvitesPart() {
 
     await runner.run(async () => {
       const invite = await admin.createInvite(read.maxUses, read.days, read.note);
+      setCreatedId(invite.id);
+      client.setQueryData(admin.invitesQuery.queryKey, current => [invite, ...(current ?? []).filter(item => item.id !== invite.id)]);
       setInput(current => ({ ...current, note: "" }));
       await client.invalidateQueries({ queryKey: ["admin", "invites"] });
       runner.announce(`Приглашение создано, код ${invite.code}`);
@@ -366,9 +370,9 @@ function InvitesPart() {
         <Caption testId="admin-invites-empty">Приглашений пока нет.</Caption>
       ) : (
         <>
-          <SectionHeader title="Приглашения" detail={String(invites.data.length)} />
+          <SectionHeader title="Выданные приглашения" detail={String(invites.data.length)} />
           {invites.data.map(invite => (
-            <InviteCard key={invite.id} invite={invite} now={now} />
+            <InviteCard key={invite.id} invite={invite} now={now} created={invite.id === createdId} />
           ))}
         </>
       )}
@@ -376,11 +380,12 @@ function InvitesPart() {
   );
 }
 
-function InviteCard({ invite, now }: { invite: Invite; now: Date }) {
+function InviteCard({ invite, now, created }: { invite: Invite; now: Date; created: boolean }) {
   const runner = useRunner();
   const client = useQueryClient();
   const settled = useContext(Settled);
   const state = adminText.inviteState(invite, now);
+  const highlight = created && state.active;
   const [copyStatus, setCopyStatus] = useState("");
 
   const copy = (format: "link" | "code") =>
@@ -411,14 +416,17 @@ function InviteCard({ invite, now }: { invite: Invite; now: Date }) {
         return;
       }
       await admin.disableInvite(invite.id);
+      client.setQueryData(admin.invitesQuery.queryKey, current =>
+        current?.map(item => item.id === invite.id ? { ...item, isDisabled: true } : item));
       await client.invalidateQueries({ queryKey: ["admin", "invites"] });
       settled("Приглашение отключено");
     });
 
   return (
     <Card testId="admin-invite" className="nf-admin-card">
+      {highlight && <Overline caption>Приглашение создано</Overline>}
       <div className="nf-admin-card__head">
-        <code className="nf-admin-card__code" data-testid="admin-invite-code">
+        <code className={highlight ? "nf-admin-card__code nf-admin-card__code--large" : "nf-admin-card__code"} data-testid="admin-invite-code">
           {invite.code}
         </code>
         <Badge text={state.text} tone={state.active ? "accent" : "muted"} />
@@ -430,8 +438,8 @@ function InviteCard({ invite, now }: { invite: Invite; now: Date }) {
       {state.active && (
         <>
           <div className="nf-admin-card__actions">
-            <GhostButton text="Скопировать ссылку" testId="admin-invite-copy-link" onClick={() => copy("link")} />
-            <GhostButton text="Скопировать код" testId="admin-invite-copy" onClick={() => copy("code")} />
+            <GhostButton text="Скопировать ссылку" description={`Скопировать ссылку для кода ${invite.code}`} testId="admin-invite-copy-link" onClick={() => copy("link")} />
+            <GhostButton text="Скопировать код" description={`Скопировать код ${invite.code}`} testId="admin-invite-copy" onClick={() => copy("code")} />
             <GhostButton text="Отключить" description={`Отключить код ${invite.code}`} danger testId="admin-invite-disable" onClick={disable} />
           </div>
           {copyStatus !== "" && <Caption>{copyStatus}</Caption>}

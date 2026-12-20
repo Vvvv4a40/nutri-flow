@@ -62,6 +62,31 @@ describe("palette", () => {
     assertContrast(theme.accent, tile, 4.5, theme.id);
   });
 
+  test.each(all)("the wheel of the diary reads on its plate: $id", (theme) => {
+    for (const plate of [theme.wheelPlate, theme.wheelPlateLit]) {
+      for (const graphic of [theme.wheelLine, theme.gold, theme.danger, theme.protein, theme.fat, theme.carbs]) {
+        assertContrast(graphic, plate, 3, theme.id);
+      }
+    }
+    for (const disk of [theme.wheelDisk, theme.wheelDiskLit]) {
+      assertContrast(theme.textPrimary, disk, 4.5, theme.id);
+      assertContrast(theme.muted, disk, 4.5, theme.id);
+      assertContrast(theme.danger, disk, 4.5, theme.id);
+      // the number of the plan done is large text in a gradient of the three golds
+      assertContrast(theme.gold, disk, 3, theme.id);
+      assertContrast(theme.goldBright, disk, 3, theme.id);
+      assertContrast(theme.goldDeep, disk, 3, theme.id);
+    }
+    for (const nutrient of [theme.protein, theme.fat, theme.carbs]) {
+      const zone = theme.isDark ? blend(nutrient, theme.wheelPlate, 0.22) : blend(nutrient, theme.wheelPlateLit, 0.07);
+      const bar = blend(theme.wheelLine, theme.surface, theme.isDark ? 0.16 : 0.08);
+      assertContrast(nutrient, zone, 3, theme.id);
+      assertContrast(nutrient, bar, 3, theme.id);
+    }
+    // the eaten amounts under the wheel turn gold when the plan is done
+    for (const surface of [theme.background, theme.surface]) assertContrast(theme.gold, surface, 4.5, theme.id);
+  });
+
   test("CSS defaults are the default theme", () => {
     const css = readFileSync(new URL("./nutriflow-ui.css", import.meta.url), "utf8");
     const root = /:root\s*\{([^}]*)\}/.exec(css)?.[1];

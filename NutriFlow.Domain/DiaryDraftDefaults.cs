@@ -29,6 +29,6 @@ public static class DiaryDraftDefaults
             : dish.Ingredients is [{ } only] ? only.WeightQuality
             : DataQuality.Estimated;
         return new DishDraft(dish.Name, dish.Ingredients, finalWeight, finalQuality,
-            dish.Portions.Count > 0 ? dish.Portions : [PortionDraft.FromFraction(1m)]);
+            dish.Portions.Count > 0 ? dish.Portions : [PortionDraft.FromFraction(1m)], dish.PreserveComposition);
     }
 }

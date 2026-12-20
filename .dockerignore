@@ -3,6 +3,13 @@
 .vs/
 .config/
 .private/
+.claude/
+.codex/
+.codex-local/
+.agents/
+output/
+tmp/
+debug.log
 **/bin/
 **/obj/
 **/*.user

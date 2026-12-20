@@ -21,7 +21,8 @@ public sealed class DishDraft
         IReadOnlyList<IngredientDraft> ingredients,
         decimal? finalWeightInGrams,
         DataQuality finalWeightQuality,
-        IReadOnlyList<PortionDraft> portions)
+        IReadOnlyList<PortionDraft> portions,
+        bool preserveComposition = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(ingredients);
@@ -101,6 +102,7 @@ public sealed class DishDraft
         Ingredients = new List<IngredientDraft>(ingredients).AsReadOnly();
         FinalWeightInGrams = finalWeightInGrams;
         FinalWeightQuality = finalWeightQuality;
+        PreserveComposition = preserveComposition;
         Portions = new List<PortionDraft>(portions).AsReadOnly();
         PortionWeightsInGrams = Array.AsReadOnly(Portions
             .Where(portion =>
@@ -116,6 +118,7 @@ public sealed class DishDraft
     public IReadOnlyList<IngredientDraft> Ingredients { get; }
     public decimal? FinalWeightInGrams { get; }
     public DataQuality FinalWeightQuality { get; }
+    public bool PreserveComposition { get; }
     public IReadOnlyList<PortionDraft> Portions { get; }
     public IReadOnlyList<decimal> PortionWeightsInGrams { get; }
 

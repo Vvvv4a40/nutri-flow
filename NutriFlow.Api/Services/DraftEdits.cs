@@ -25,7 +25,9 @@ public static class DraftEdits
                 throw new ArgumentException($"Это больше всего блюда: в нём {final:0.##} г. Уточните состав текстом ниже.");
             }
 
-            changed = new DishDraft(dish.Name, dish.Ingredients, dish.FinalWeightInGrams, dish.FinalWeightQuality, [new PortionDraft(grams)]);
+            // A portion can reach the full dish weight and still be a serving of the same batch.
+            changed = new DishDraft(dish.Name, dish.Ingredients, dish.FinalWeightInGrams, dish.FinalWeightQuality,
+                [new PortionDraft(grams)], preserveComposition: true);
         }
 
         return new MealDraft(draft.Dishes.Select((item, index) => index == dishIndex ? changed : item).ToArray(), draft.ClarificationQuestions);
@@ -33,7 +35,7 @@ public static class DraftEdits
 
     private static bool IsWholeFood(DishDraft dish, IngredientDraft ingredient)
     {
-        if (ingredient.RemovedWeightInGrams != 0m || ingredient.RemovedWeightQuality != DataQuality.Exact ||
+        if (dish.PreserveComposition || ingredient.RemovedWeightInGrams != 0m || ingredient.RemovedWeightQuality != DataQuality.Exact ||
             (ingredient.WeightInGrams is { } raw && dish.FinalWeightInGrams is { } final && raw != final))
         {
             return false;

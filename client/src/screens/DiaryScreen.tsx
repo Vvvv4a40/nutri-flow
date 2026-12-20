@@ -1,44 +1,48 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { deleteEntry, refreshDiary } from "../api/diary";
 import { ApiException } from "../api/errors";
 import { dailyProgressQuery } from "../api/queries";
-import { ActionButton, IconButton } from "../components/Buttons";
-import { EmptyState, Row, RowList } from "../components/Containers";
-import { MacroLine, type Nutrition } from "../components/Nutrition";
-import { Caption, SectionHeader, Spinner } from "../components/Text";
-import { addDays, parseIsoDate, today } from "../lib/dates";
+import { ActionButton, Pressable } from "../components/Buttons";
+import { EmptyState } from "../components/Containers";
+import { DiaryWeek } from "../components/DiaryCalendar";
+import { MealNutrientRing, type Nutrition } from "../components/Nutrition";
+import { Caption, Spinner } from "../components/Text";
+import { addDays, today } from "../lib/dates";
 import * as diaryText from "../lib/diaryText";
 import * as nutritionText from "../lib/nutritionText";
-import * as palette from "../theme/palette";
 import { useDelayed } from "../ui/useDelayed";
 import { useRunner } from "../ui/uiContext";
 import { DiarySummary } from "./DiarySummary";
 import { EntryForm } from "./EntryForm";
 import { GoalForm } from "./GoalForm";
 
-// don't flash a spinner for a day that loads quickly
+// Don't flash the spinner for a day that loads quickly.
 const slowLoadingMs = 250;
 
-// the day: date, the arc of the goal, eaten and goal tiles, macro bars and the entries (MainPage.Diary.cs)
+// the day: date, the wheel of calories and nutrients, the nutrients against their goals and the entries
 export function DiaryScreen({
   date,
   onDateChange,
   onAddFood,
+  voiceBusy = false,
+  composer,
 }: {
   date: string;
   onDateChange: (date: string) => void;
   onAddFood: () => void;
+  voiceBusy?: boolean;
+  composer?: ReactNode;
 }) {
   const runner = useRunner();
   const client = useQueryClient();
-  // the date pill changes immediately; entries and goals must belong to that date, not the last one viewed
+  // The calendar changes immediately. Entries and actions must always belong to its selected date.
   const progress = useQuery(dailyProgressQuery(date));
   const day = progress.data;
   const [editing, setEditing] = useState<diaryText.MealEntry | null>(null);
-  // keep both the date and the effective (possibly inherited) goal that this editor opened with
   const [editingGoal, setEditingGoal] = useState<{ date: string; goal: Nutrition | null } | null>(null);
   const entriesRegion = useRef<HTMLDivElement>(null);
+  const selectedDay = useRef<HTMLButtonElement>(null);
   const focusEntries = useRef(false);
 
   const loading = day === undefined && (progress.isPending || progress.isFetching);
@@ -84,45 +88,11 @@ export function DiaryScreen({
     });
 
   const failed = progress.isError && !progress.isFetching;
-  const theme = palette.find(document.documentElement.dataset["theme"]);
   const now = today();
 
   return (
     <>
-      <div className={`nf-date-pill${theme.dateBackground === theme.surface ? " nf-date-pill--outlined" : ""}`}>
-        <IconButton
-          icon="previous"
-          description="Предыдущий день"
-          className="nf-date-pill__step"
-          testId="diary-previous-day"
-          onClick={() => {
-            onDateChange(addDays(date, -1));
-          }}
-        />
-        <div className="nf-date-pill__current">
-          <span aria-hidden="true">{diaryText.dateLabel(date, now)}</span>
-          <input
-            type="date"
-            className="nf-date-pill__input"
-            data-testid="diary-date"
-            aria-label={`Выбрать дату, сейчас ${diaryText.dateLabel(date, now)}`}
-            value={date}
-            onChange={event => {
-              const picked = parseIsoDate(event.target.value);
-              if (picked !== null && event.target.value !== date) onDateChange(event.target.value);
-            }}
-          />
-        </div>
-        <IconButton
-          icon="next"
-          description="Следующий день"
-          className="nf-date-pill__step"
-          testId="diary-next-day"
-          onClick={() => {
-            onDateChange(addDays(date, 1));
-          }}
-        />
-      </div>
+      <DiaryWeek date={date} today={now} onDateChange={onDateChange} selectedRef={selectedDay} />
 
       {failed ? (
         <div role="alert">
@@ -136,6 +106,7 @@ export function DiaryScreen({
                 text="Повторить"
                 testId="diary-retry"
                 onClick={() => {
+                  selectedDay.current?.focus();
                   void progress.refetch();
                 }}
               />
@@ -143,51 +114,61 @@ export function DiaryScreen({
           />
         </div>
       ) : day !== undefined ? (
-        <>
-          <DiarySummary
-            consumed={day.consumed}
-            goal={day.goal}
-            onEditGoal={() => {
-              setEditingGoal({ date, goal: day.goal });
-            }}
-          />
-          <div className="nf-diary-entries" role="region" aria-label="Записи" tabIndex={-1} data-testid="diary-entries-region" ref={entriesRegion}>
-            {day.entries.length === 0 ? (
-              <EmptyState
-                icon="diary"
-                title="Пока пусто"
-                message="Опишите, что съели, — текстом, голосом или выбрав продукт из каталога."
-                testId="diary-empty"
-                action={<ActionButton text="Записать еду" testId="diary-empty-add" onClick={onAddFood} />}
-              />
-            ) : (
-              <>
-                <SectionHeader title="Записи" detail={diaryText.entriesSummary(day.entries)} detailTestId="diary-entries-summary" />
-                <RowList testId="diary-entries">
-                  {day.entries.map(entry => (
-                    <Row
-                      key={entry.id}
-                      title={entry.name}
-                      trailing={diaryText.entryCalories(entry)}
-                      trailingCaption={`${nutritionText.amount(entry.weightInGrams)} г`}
-                      description={diaryText.entryDescription(entry)}
-                      hint="Изменить вес или удалить запись"
-                      testId="diary-entry"
-                      subtitleContent={
-                        <MacroLine protein={entry.nutrition.proteinGrams} fat={entry.nutrition.fatGrams} carbs={entry.nutrition.carbohydratesGrams} />
-                      }
-                      onClick={() => entryActions(entry)}
-                    />
-                  ))}
-                </RowList>
-              </>
-            )}
-          </div>
-        </>
+        <DiarySummary
+          consumed={day.consumed}
+          goal={day.goal}
+          canEditGoal={!voiceBusy}
+          onEditGoal={() => { setEditingGoal({ date, goal: day.goal }); }}
+          onSwipe={step => { onDateChange(addDays(date, step)); }}
+        />
       ) : (
         <div className="nf-loading" role="status" data-testid="diary-loading">
           {slow && <Spinner />}
           <Caption>Загружаю дневник…</Caption>
+        </div>
+      )}
+
+      {/* Keep the input and microphone mounted while another day loads. */}
+      {composer}
+      {!failed && day !== undefined && (
+        <div className="nf-diary-entries" role="region" aria-label="Записи дня" tabIndex={-1} data-testid="diary-entries-region" ref={entriesRegion}>
+          {day.entries.length === 0 ? (
+            <EmptyState
+              icon="diary"
+              title="Пока пусто"
+              message="Опишите, что съели, — текстом, голосом или выбрав продукт из каталога."
+              testId="diary-empty"
+              action={composer === undefined ? <ActionButton text="Записать еду" testId="diary-empty-add" enabled={!voiceBusy} onClick={onAddFood} /> : undefined}
+            />
+          ) : (
+            <>
+              <div className="nf-diary-entries__header">
+                <h2>{diaryText.diaryEntriesTitle(date, now)}</h2>
+                <span className="nf-diary-entries__total" data-testid="diary-entries-summary">{diaryText.entriesSummary(day.entries)}</span>
+              </div>
+              <ul className="nf-diary-entries__list" role="list" data-testid="diary-entries">
+                {day.entries.map(entry => (
+                  <li key={entry.id}>
+                    <Pressable
+                      className="nf-diary-row"
+                      description={diaryText.entryDescription(entry)}
+                      hint="Изменить вес или удалить запись"
+                      testId="diary-entry"
+                      enabled={!voiceBusy}
+                      onClick={() => entryActions(entry)}
+                    >
+                      <MealNutrientRing nutrition={entry.nutrition} />
+                      <span className="nf-diary-row__text" aria-hidden="true">
+                        <span className="nf-diary-row__name">{entry.name}</span>
+                        <span className="nf-diary-row__weight">{diaryText.entryWeight(entry)}</span>
+                      </span>
+                      <span className="nf-diary-row__calories" aria-hidden="true">{diaryText.entryCalories(entry, false)}</span>
+                    </Pressable>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
 

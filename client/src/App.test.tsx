@@ -5,10 +5,11 @@ import { App } from "./App";
 import type { Product } from "./api/catalog";
 import type { ConfirmResult, MealSession } from "./api/meals";
 import { createQueryClient } from "./api/queryClient";
-import { today } from "./lib/dates";
+import { addDays, today } from "./lib/dates";
 import { ThemeState } from "./lib/themeState";
 import { AppUpdates } from "./platform/appUpdates";
 import { InstallPrompt } from "./platform/installPrompt";
+import * as speechCapture from "./platform/speechCapture";
 import { ActionRunner } from "./ui/actionRunner";
 import { BackStack } from "./ui/backStack";
 import { DialogService } from "./ui/dialogs";
@@ -31,7 +32,7 @@ const product: Product = {
   isHidden: false,
 };
 
-function renderApp() {
+function renderApp(supportsFreeText = false, supportsSpeechTranscription = false, updates = new AppUpdates()) {
   const date = today();
   const { calories, proteinGrams, fatGrams, carbohydratesGrams } = product;
   const nutrition = { calories, proteinGrams, fatGrams, carbohydratesGrams };
@@ -76,16 +77,19 @@ function renderApp() {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, document.baseURI);
+    if (url.pathname.startsWith("/api/daily-progress/")) {
+      return Promise.resolve(Response.json({
+        date: url.pathname.split("/").at(-1), goal: null, consumed: { calories: 0, proteinGrams: 0, fatGrams: 0, carbohydratesGrams: 0 },
+        remaining: null, exceeded: null, entries: supportsSpeechTranscription
+          ? [{ id: 1, name: product.name, nutrition, weightInGrams: 100, quality: "Exact", revision: 0 }]
+          : [],
+      }));
+    }
     switch (url.pathname) {
-      case `/api/daily-progress/${date}`:
-        return Promise.resolve(Response.json({
-          date, goal: null, consumed: { calories: 0, proteinGrams: 0, fatGrams: 0, carbohydratesGrams: 0 },
-          remaining: null, exceeded: null, entries: [],
-        }));
       case "/api/products/mine":
         return Promise.resolve(Response.json({ recent: [product], added: [] }));
       case "/api/capabilities":
-        return Promise.resolve(Response.json({ supportsFreeText: false }));
+        return Promise.resolve(Response.json({ supportsFreeText, supportsSpeechTranscription }));
       case "/api/meal-sessions/manual-meal":
         return Promise.resolve(Response.json(preview));
       case "/api/meal-sessions/session-1/confirm":
@@ -107,7 +111,7 @@ function renderApp() {
         <App
           account={{ id: "test", email: "test@example.com", isAdmin: false }}
           pendingMealSessionId={null}
-          host={{ themes: new ThemeState(), install: new InstallPrompt(), updates: new AppUpdates() }}
+          host={{ themes: new ThemeState(), install: new InstallPrompt(), updates }}
           onSignOut={vi.fn<() => Promise<void>>().mockResolvedValue(undefined)}
           onDeleted={vi.fn()}
         />
@@ -121,6 +125,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("App section navigation", () => {
@@ -143,8 +148,77 @@ describe("App section navigation", () => {
     await act(async () => {
       await back.onPopState();
     });
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Дневник" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Сегодня" }));
     expect(screen.getByRole("button", { name: "Дневник" }).getAttribute("aria-current")).toBe("page");
+  });
+
+  test("keeps the input and draft date while a different day loads", async () => {
+    renderApp(true);
+    const field = await screen.findByTestId("diary-description");
+    fireEvent.change(field, { target: { value: "Кефир" } });
+    const later = addDays(today(), 8);
+    const fetchDay = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchDay);
+    fireEvent.change(screen.getByTestId("diary-date"), { target: { value: later } });
+    expect(await screen.findByTestId("diary-loading")).not.toBeNull();
+    expect(screen.getByTestId("diary-description")).toBe(field);
+    expect(screen.getByTestId("diary-draft-date").textContent).toMatch(/Запись за/);
+    expect(field).toHaveProperty("value", "Кефир");
+  });
+
+  test("keeps the microphone reachable until recording and transcription finish", async () => {
+    let changePhase: ((phase: speechCapture.SpeechPhase) => void) | undefined;
+    const stop = vi.fn(() => { changePhase?.("transcribing"); });
+    const cancel = vi.fn(() => { changePhase?.("idle"); });
+    vi.spyOn(speechCapture, "createSpeechCapture").mockImplementationOnce(options => {
+      changePhase = options.onStateChange;
+      return {
+        phase: "idle",
+        start: () => {
+          changePhase?.("requesting");
+          return Promise.resolve();
+        },
+        stop,
+        cancel,
+        dispose: vi.fn(),
+      };
+    });
+    const updates = new AppUpdates();
+    updates.updateAvailable = true;
+    renderApp(true, true, updates);
+    const microphone = await screen.findByTestId("input-voice");
+    const locked = ["diary-barcode", "diary-label", "diary-dishes", "diary-goal", "diary-entry", "update-apply"];
+    await screen.findByTestId("diary-entry");
+    const pressMicrophone = () => act(async () => {
+      fireEvent.click(microphone);
+      await Promise.resolve();
+    });
+    await pressMicrophone();
+    for (const id of locked) expect(screen.getByTestId(id)).toHaveProperty("disabled", true);
+    act(() => { changePhase?.("recording"); });
+    expect(microphone).toHaveProperty("disabled", false);
+
+    const tomorrow = addDays(today(), 1);
+    fireEvent.click(screen.getByTestId(`diary-week-${tomorrow}`));
+    expect(screen.getByTestId("diary-date")).toHaveProperty("value", tomorrow);
+    expect(screen.getByTestId("input-voice")).toBe(microphone);
+    await pressMicrophone();
+    expect(stop).toHaveBeenCalledOnce();
+    for (const id of ["tab-products", "tab-dishes"]) {
+      expect(screen.getByTestId(id)).toHaveProperty("disabled", true);
+      fireEvent.click(screen.getByTestId(id));
+      expect(microphone.isConnected).toBe(true);
+    }
+    await screen.findByTestId("diary-entry");
+    for (const id of locked) expect(screen.getByTestId(id)).toHaveProperty("disabled", true);
+
+    act(() => { changePhase?.("idle"); });
+    for (const id of [...locked, "tab-products", "tab-dishes"]) expect(screen.getByTestId(id)).toHaveProperty("disabled", false);
+    await pressMicrophone();
+    act(() => { changePhase?.("recording"); });
+    fireEvent.click(screen.getByTestId("tab-products"));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(microphone.isConnected).toBe(false);
   });
 
   test("does not lose focus when a section's button is removed", async () => {
@@ -184,7 +258,7 @@ describe("App section navigation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Записать в дневник" }));
     await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Дневник" }));
+      expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Сегодня" }));
       expect(screen.getByTestId("announcement").textContent).toBe("Запись добавлена в дневник");
     });
   });

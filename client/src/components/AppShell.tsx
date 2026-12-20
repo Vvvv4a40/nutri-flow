@@ -20,8 +20,11 @@ export function AppShell({
   banner,
   children,
   titleRef,
+  headerAction,
+  transcribing = false,
 }: {
   title: string;
+  transcribing?: boolean;
   userName?: string | null | undefined;
   onAvatar?: (() => void) | undefined;
   selected: ShellTab;
@@ -30,6 +33,7 @@ export function AppShell({
   banner?: ReactNode;
   children?: ReactNode;
   titleRef?: Ref<HTMLHeadingElement>;
+  headerAction?: ReactNode;
 }) {
   const runner = useRunner();
 
@@ -51,12 +55,16 @@ export function AppShell({
 
   const navTab = (tab: ShellTab, text: string, icon: AppIconKind, testId: string) => {
     const isSelected = selected === tab;
+    // A manual calculation would replace the input that is waiting for its transcript.
+    const disabled = transcribing && (tab === "products" || tab === "dishes");
     // aria-current already says which section is open, an extra description would only repeat it
     return (
       <button
         type="button"
         className={cx("nf-nav__tab", isSelected && "nf-nav__tab--selected")}
         data-testid={testId}
+        disabled={disabled}
+        aria-description={disabled ? "Дождитесь окончания распознавания" : undefined}
         aria-current={isSelected ? "page" : undefined}
         aria-label={text}
         onClick={() => {
@@ -74,26 +82,36 @@ export function AppShell({
   };
 
   return (
-    <div className="nf-shell">
-      <header className="nf-shell__header">
+    <div className={cx("nf-shell", selected === "diary" && "nf-shell--diary")}>
+      <header className={cx("nf-shell__header", headerAction !== undefined && "nf-shell__header--date")}>
         <h1 ref={titleRef} className="nf-title nf-shell__title" tabIndex={-1} data-testid="screen-title">
           {title}
         </h1>
         {runner.showsActivity && <Spinner />}
-        {/* the profile switcher of the local app becomes the way to the settings of the account */}
-        <button
-          type="button"
-          className="nf-shell__avatar"
-          data-testid="profile-switcher"
-          aria-label={userName ? `Аккаунт: ${userName}` : "Аккаунт"}
-          aria-description="Открыть настройки"
-          onClick={() => {
-            if (onAvatar !== undefined) onAvatar();
-            else select("settings");
-          }}
-        >
-          <span aria-hidden="true">{initial}</span>
-        </button>
+        {headerAction ?? (selected === "settings" ? (
+          <div
+            className="nf-shell__avatar nf-shell__avatar--static"
+            data-testid="profile-switcher"
+            role="img"
+            aria-label={userName ? `Аккаунт: ${userName}` : "Аккаунт"}
+          >
+            <span aria-hidden="true">{initial}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="nf-shell__avatar"
+            data-testid="profile-switcher"
+            aria-label={userName ? `Аккаунт: ${userName}` : "Аккаунт"}
+            aria-description="Открыть настройки"
+            onClick={() => {
+              if (onAvatar !== undefined) onAvatar();
+              else select("settings");
+            }}
+          >
+            <span aria-hidden="true">{initial}</span>
+          </button>
+        ))}
       </header>
       <main className="nf-shell__body">{children}</main>
       <div className="nf-shell__bottom">

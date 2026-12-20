@@ -36,6 +36,18 @@ export interface ThemePalette {
   readonly dateBackground: string;
   readonly dateForeground: string;
   readonly datePressed: string;
+  // the wheel of the diary: the plan done in gold, the plate and the centre disk with their lit tops, the calorie line,
+  // the top light on the ring and the colour of the shadows (already softened for a light background)
+  readonly gold: string;
+  readonly goldBright: string;
+  readonly goldDeep: string;
+  readonly wheelLine: string;
+  readonly wheelPlate: string;
+  readonly wheelPlateLit: string;
+  readonly wheelDisk: string;
+  readonly wheelDiskLit: string;
+  readonly wheelSheen: string;
+  readonly wheelShadow: string;
   readonly isDark: boolean;
 }
 
@@ -55,6 +67,9 @@ export const all = [
     protein: "#7B8CFF", fat: "#FFB347", carbs: "#FF6B9E", success: "#7FD6A3", warning: "#F2B866", danger: "#FF6A5E",
     navBackground: "#000000", navForeground: "#74747E", navPressed: "#1A1A1E", navSelected: "#000000", navSelectedIcon: "#FFFFFF", navSelectedText: "#FFFFFF",
     fabBackground: "#F5F5F7", fabForeground: "#000000", fabPressed: "#CFCFD4", dateBackground: "#111114", dateForeground: "#F5F5F7", datePressed: "#26262C",
+    gold: "#F3D48A", goldBright: "#FFF1C2", goldDeep: "#B8842C",
+    wheelLine: "#FFFFFF", wheelPlate: "#0B0B0F", wheelPlateLit: "#1F1F27", wheelDisk: "#121217", wheelDiskLit: "#26262F",
+    wheelSheen: "#FFFFFF", wheelShadow: "#000000",
   }),
   palette({
     id: "light", name: "Светлая", swatchBase: "#F2F2F5", swatchAccent: "#0B0B0F",
@@ -64,6 +79,9 @@ export const all = [
     protein: "#4353E0", fat: "#B5661A", carbs: "#C9306F", success: "#1F7A46", warning: "#8A5200", danger: "#C4283C",
     navBackground: "#F2F2F5", navForeground: "#6A6A74", navPressed: "#E1E1E6", navSelected: "#F2F2F5", navSelectedIcon: "#0B0B0F", navSelectedText: "#0B0B0F",
     fabBackground: "#0B0B0F", fabForeground: "#FFFFFF", fabPressed: "#2E2E34", dateBackground: "#FFFFFF", dateForeground: "#0B0B0F", datePressed: "#E1E1E6",
+    gold: "#8A6212", goldBright: "#A8750F", goldDeep: "#5E410C",
+    wheelLine: "#0B0B0F", wheelPlate: "#E9E9EF", wheelPlateLit: "#FFFFFF", wheelDisk: "#F4F4F8", wheelDiskLit: "#FFFFFF",
+    wheelSheen: "#FFFFFF", wheelShadow: "#8C8CA0",
   }),
 ] as const;
 
@@ -106,6 +124,16 @@ export function cssVariables(theme: ThemePalette): Readonly<Record<string, strin
     "--date-background": theme.dateBackground,
     "--date-foreground": theme.dateForeground,
     "--date-pressed": theme.datePressed,
+    "--gold": theme.gold,
+    "--gold-bright": theme.goldBright,
+    "--gold-deep": theme.goldDeep,
+    "--wheel-line": theme.wheelLine,
+    "--wheel-plate": theme.wheelPlate,
+    "--wheel-plate-lit": theme.wheelPlateLit,
+    "--wheel-disk": theme.wheelDisk,
+    "--wheel-disk-lit": theme.wheelDiskLit,
+    "--wheel-sheen": theme.wheelSheen,
+    "--wheel-shadow": theme.wheelShadow,
   };
 }
 

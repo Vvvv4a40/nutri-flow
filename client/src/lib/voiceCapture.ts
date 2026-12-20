@@ -9,8 +9,8 @@ import {
 import { Emitter } from "../ui/emitter";
 import * as voiceText from "./voiceText";
 
-// where recognised words go: the text of the food input (CaptureState.appendTranscript)
-export type TranscriptTarget = { appendTranscript: (text: string) => void };
+// Each recording keeps its destination across navigation and retries.
+type TranscriptTarget = { bindTranscript: () => (text: string) => void };
 
 export type VoiceClock = {
   now: () => number;
@@ -43,6 +43,7 @@ export class VoiceCapture extends Emitter {
   private audio: Blob | null = null;
   // recognised words the text could not take, for example over the limit; a retry offers them again without a request
   private unplaced: string | null = null;
+  private append: ((text: string) => void) | null = null;
   private stopRequested = false;
   private startedAt = 0;
   private stopTicking: (() => void) | null = null;
@@ -60,6 +61,7 @@ export class VoiceCapture extends Emitter {
 
   async start(): Promise<void> {
     if (this.phase !== "idle") return;
+    this.append = this.target.bindTranscript();
     this.error = null;
     this.canRetry = false;
     this.recognised = false;
@@ -165,7 +167,8 @@ export class VoiceCapture extends Emitter {
 
   private place(text: string): void {
     try {
-      this.target.appendTranscript(text);
+      if (this.append === null) throw new Error(voiceText.notRecognised);
+      this.append(text);
       this.unplaced = null;
       this.recognised = true;
     } catch (error) {

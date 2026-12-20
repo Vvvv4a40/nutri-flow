@@ -125,13 +125,16 @@ body {
     gap: 10px;
 }
 
-.showcase__arcs {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-    gap: 12px;
+.showcase__wheels {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
 }
 
-.showcase__arcs figure {
+.showcase__wheel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
     margin: 0;
     text-align: center;
 }

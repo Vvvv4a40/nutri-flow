@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NutriFlow.Domain;
 
 namespace NutriFlow.Infrastructure;
@@ -27,7 +28,8 @@ internal static class MealDraftSerializer
                 dish.Portions.Select(portion => new StoredPortion(
                     portion.WeightInGrams,
                     portion.FractionOfDish,
-                    portion.WeightQuality)).ToArray())).ToArray(),
+                    portion.WeightQuality)).ToArray(),
+                dish.PreserveComposition)).ToArray(),
             draft.ClarificationQuestions.ToArray());
 
         return JsonSerializer.Serialize(document, SerializerOptions);
@@ -76,7 +78,8 @@ internal static class MealDraftSerializer
             dish.Ingredients.Select(ToIngredientDraft).ToArray(),
             dish.FinalWeightInGrams,
             dish.FinalWeightQuality,
-            dish.Portions.Select(ToPortionDraft).ToArray());
+            dish.Portions.Select(ToPortionDraft).ToArray(),
+            dish.PreserveComposition);
     }
 
     private static IngredientDraft ToIngredientDraft(StoredIngredient? ingredient)
@@ -120,7 +123,8 @@ internal static class MealDraftSerializer
         IReadOnlyList<StoredIngredient> Ingredients,
         decimal? FinalWeightInGrams,
         DataQuality FinalWeightQuality,
-        IReadOnlyList<StoredPortion> Portions);
+        IReadOnlyList<StoredPortion> Portions,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool PreserveComposition = false);
 
     private sealed record StoredIngredient(
         string ProductName,

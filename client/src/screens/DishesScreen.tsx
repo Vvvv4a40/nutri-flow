@@ -64,31 +64,33 @@ export function DishesScreen({
   return (
     <>
       <SectionHeader title="Добавить блюдо" />
-      <div className="nf-methods">
-        <Pressable
-          className="nf-method"
-          description="Собрать блюдо"
-          hint="Из продуктов каталога и готового веса"
-          testId="dish-create-manual"
-          onClick={() => {
-            setBuilding(true);
-          }}
-        >
-          <IconTile icon="dishes" />
-          <span className="nf-method__title">Собрать блюдо</span>
-        </Pressable>
-        {capabilities.data?.supportsFreeText === true && (
-        <Pressable
-          className="nf-method"
-          description="Описать словами"
-          hint="Ингредиенты и готовый вес текстом или голосом"
-          testId="dish-create-text"
-          onClick={describe}
-        >
-          <IconTile icon="sparkle" />
-          <span className="nf-method__title">Описать словами</span>
-        </Pressable>
-        )}
+      <div className="nf-methods-frame">
+        <div className="nf-methods">
+          <Pressable
+            className="nf-method"
+            description="Собрать блюдо"
+            hint="Из продуктов каталога и готового веса"
+            testId="dish-create-manual"
+            onClick={() => {
+              setBuilding(true);
+            }}
+          >
+            <IconTile icon="dishes" />
+            <span className="nf-method__title">Собрать блюдо</span>
+          </Pressable>
+          {capabilities.data?.supportsFreeText === true && (
+            <Pressable
+              className="nf-method"
+              description="Описать словами"
+              hint="Ингредиенты и готовый вес текстом или голосом"
+              testId="dish-create-text"
+              onClick={describe}
+            >
+              <IconTile icon="sparkle" />
+              <span className="nf-method__title">Описать словами</span>
+            </Pressable>
+          )}
+        </div>
       </div>
 
       {dishes.isError && !dishes.isFetching ? (

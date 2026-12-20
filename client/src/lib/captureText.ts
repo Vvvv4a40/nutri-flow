@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import type { AppIconKind } from "../components/AppIcon";
 import type { Tone } from "../components/cx";
 import { describeError } from "../ui/describeError";
-import { addDays, parseIsoDate } from "./dates";
+import { addDays, calendarDay } from "./dates";
 import * as nutritionText from "./nutritionText";
 
 type Nutrition = components["schemas"]["NutritionResponse"];
@@ -17,7 +17,7 @@ export type Purpose = "Diary" | "CreateDish";
 export type PreviewStatus = { tone: Tone; icon: AppIconKind; context: string; title: string; hint: string };
 
 // texts of the food input and the calculation (CaptureText of the blazor client)
-export const saved = "Сохранено на устройстве";
+export const saved = "Черновик сохранён";
 export const saveFailed = "Не сохранено. Повторите сохранение.";
 export const sessionMissing = "Расчёт не найден. Начните новую запись.";
 export const sessionConfirmed = "Этот расчёт уже записан. Начните новую запись.";
@@ -31,8 +31,6 @@ export const weightError = "Введите вес в граммах больше
 export const noRecognition = "Разбор описания сейчас недоступен. Продукт из каталога и своё блюдо можно записать и без него.";
 // the limit of one message on the server
 export const maximumLength = 4000;
-
-const dayAndMonth = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
 
 export function isDish(session: MealSession): boolean {
   return session.purpose === "CreateDish";
@@ -56,9 +54,7 @@ export function confirmWithoutText(session: MealSession | null): string {
 }
 
 export function diaryDay(date: string, today: string): string {
-  const day = parseIsoDate(date);
-  if (day === null) throw new Error(`Not a date: ${date}`);
-  const text = dayAndMonth.format(day);
+  const text = calendarDay(date, today);
   if (date === today) return `сегодня, ${text}`;
   if (date === addDays(today, -1)) return `вчера, ${text}`;
   return text;

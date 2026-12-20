@@ -306,7 +306,7 @@ export function RegisterScreen({ invite, navigate }: { invite?: RegistrationInvi
         />
         <SwitchRow
           ref={consentField}
-          text="Согласен на обработку данных по политике конфиденциальности"
+          text="Даю согласие на обработку данных по политике конфиденциальности"
           checked={consent}
           error={errors.consent}
           testId="register-consent"
@@ -636,7 +636,7 @@ export function PrivacyScreen({
         )}
         <BodyText strong>Что мы храним</BodyText>
         <BodyText>
-          Почту и пароль в виде необратимого хеша, ваш дневник, цели, блюда, добавленные продукты и фото этикеток, выбранную
+          Почту и хеш пароля для входа, ваш дневник, цели, блюда, добавленные продукты и фото этикеток, выбранную
           тему, счётчики использования распознавания за день и, если вы его указали, свой ключ Groq в зашифрованном виде.
         </BodyText>
         <BodyText strong>Зачем</BodyText>

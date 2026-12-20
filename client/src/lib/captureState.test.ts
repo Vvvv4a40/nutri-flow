@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { ApiException, NetworkError } from "../api/errors";
 import type { ConfirmResult, MealSession } from "../api/meals";
-import { accountStore, CalculationChanged, CaptureState, type CaptureStore, type InputDraft, type MealApi } from "./captureState";
+import { accountStore, browserStore, CalculationChanged, CaptureState, type CaptureStore, type InputDraft, type MealApi } from "./captureState";
 import * as captureText from "./captureText";
 
 const today = "2026-11-03";
@@ -492,6 +492,23 @@ describe("CaptureState", () => {
     expect(store.draft).toBe("{not json");
   });
 
+  test("a saved input with an invalid date is reported and left as it is", async () => {
+    const prefix = "nutriflow.invalid-date-test.";
+    const draft = { text: "чай", mealDate: "2026-02-30", purpose: "Diary", sessionId: null } as const;
+    const store = browserStore(() => localStorage, prefix);
+    try {
+      store.writeDraft(draft);
+      const capture = new CaptureState(new FakeMeals(), store, () => today);
+      await capture.load();
+
+      expect(capture.draftProblem).toBe(captureText.unreadableDraft);
+      expect(capture.pendingDraft).toBeNull();
+      expect(localStorage.getItem(prefix + "input-draft")).toBe(JSON.stringify(draft));
+    } finally {
+      store.writeDraft(null);
+    }
+  });
+
   test("a failed load is kept for the screen and repeated by the next call", async () => {
     const meals = new FakeMeals();
     const store = new MemoryStore();
@@ -512,6 +529,62 @@ describe("CaptureState", () => {
 });
 
 describe("retrying a new meal description across reload", () => {
+  test("an expired sign-in during a retry keeps the original key across reauthentication", async () => {
+    const { capture, meals, store } = await start();
+    capture.setText("гречка");
+    const create = meals.create;
+    meals.create = async (...args) => {
+      await create(...args);
+      throw new NetworkError();
+    };
+
+    await expect(capture.submit()).rejects.toThrow("Нет подключения");
+    const originalKey = meals.keys[0];
+    const originalSession = meals.sessions.get("s1");
+    expect(originalSession).toBeDefined();
+
+    meals.create = create;
+    meals.failure = problem(401, "unauthorized");
+    await expect(capture.submit()).rejects.toThrow();
+    expect(store.readDraft()?.createKey).toBe(originalKey);
+
+    meals.create = (message, date, purpose, key) =>
+      key === originalKey && originalSession !== undefined
+        ? Promise.resolve(originalSession)
+        : create(message, date, purpose, key);
+    const { capture: reauthenticated } = await start(meals, store);
+    await reauthenticated.submit();
+    expect(reauthenticated.session).toEqual(originalSession);
+    expect(meals.sessions.size).toBe(1);
+    expect(store.readDraft()).toBeNull();
+  });
+
+  test("restoring an unresolved description over a different open calculation keeps its key and payload", async () => {
+    const { capture, meals, store } = await start();
+    const mealDate = "2026-10-28";
+    capture.open(mealDate);
+    capture.setPurpose("CreateDish");
+    capture.setText("гречка");
+    meals.failure = new NetworkError();
+    await expect(capture.submit()).rejects.toThrow();
+    const savedDraft = store.readDraft();
+    expect(savedDraft?.createKey).toBe(meals.keys[0]);
+
+    const other = session("other", ["чай"]);
+    meals.sessions.set(other.id, other);
+    store.writeSessionId(other.id);
+    const { capture: reloaded } = await start(meals, store);
+    expect(reloaded.blocked).toBe(true);
+    await reloaded.restoreDraft(() => Promise.resolve(true));
+    expect(reloaded.session).toBeNull();
+    expect(store.readDraft()).toEqual(savedDraft);
+
+    await reloaded.submit();
+    expect(meals.keys[1]).toBe(meals.keys[0]);
+    expect(reloaded.session).toMatchObject({ messages: ["гречка"], mealDate, purpose: "CreateDish" });
+    expect(meals.sessions.get(other.id)).toEqual(other);
+  });
+
   test("stores one key with the exact input before sending and reuses it even after a later-day reload", async () => {
     const { capture, meals, store } = await start();
     capture.open("2026-10-28");

@@ -5,11 +5,12 @@ import { appIconKinds } from "../components/AppIcon";
 import { ActionButton, Chip, GhostButton, IconButton, Pressable, Segmented } from "../components/Buttons";
 import { Badge, Card, EmptyState, Expander, IconTile, Notice, ProgressBar, QualityBadge, Row, RowList } from "../components/Containers";
 import { Field, PickerField, SwitchRow, TextArea } from "../components/Fields";
-import { MacroLine, NutritionArc, NutritionBlock, ThemeSwatch, type Nutrition } from "../components/Nutrition";
+import { MacroLine, MealNutrientRing, NutritionBlock, ThemeSwatch, type Nutrition } from "../components/Nutrition";
 import { BodyText, Caption, Headline, Overline, SectionHeader, Title } from "../components/Text";
 import * as nutritionText from "../lib/nutritionText";
 import { applyTheme } from "../theme/applyTheme";
 import * as palette from "../theme/palette";
+import { DiarySummary } from "../screens/DiarySummary";
 import { describeError } from "../ui/describeError";
 import { useUi } from "../ui/uiContext";
 
@@ -21,7 +22,14 @@ const products = [
   { value: "3", text: "Творог 5 %" },
 ];
 const dish: Nutrition = { calories: 612.5, proteinGrams: 41.2, fatGrams: 18.6, carbohydratesGrams: 70.4 };
-const goal: Nutrition = { calories: 2000, proteinGrams: 0, fatGrams: 0, carbohydratesGrams: 0 };
+// the days of the approved mock-ups S, T and U, and a day without a goal
+const dayGoal: Nutrition = { calories: 2200, proteinGrams: 140, fatGrams: 73, carbohydratesGrams: 245 };
+const wheels: { caption: string; consumed: Nutrition; goal: Nutrition | null }[] = [
+  { caption: "Норма: 1 354 из 2 200", consumed: { calories: 1354, proteinGrams: 92, fatGrams: 48, carbohydratesGrams: 139 }, goal: dayGoal },
+  { caption: "Перебор: калории, жиры и углеводы", consumed: { calories: 2510, proteinGrams: 118, fatGrams: 96, carbohydratesGrams: 290 }, goal: dayGoal },
+  { caption: "План выполнен: ±3 % калорий", consumed: { calories: 2200, proteinGrams: 140, fatGrams: 73, carbohydratesGrams: 245 }, goal: dayGoal },
+  { caption: "Без цели", consumed: { calories: 640, proteinGrams: 30, fatGrams: 20, carbohydratesGrams: 80 }, goal: null },
+];
 const noop = () => {};
 const today = () => new Date().toLocaleDateString("sv-SE");
 
@@ -225,20 +233,24 @@ export default function Showcase() {
         action={<ActionButton text="Собрать блюдо" onClick={noop} />}
       />
 
-      <Card label="Дуга">
-        <div className="showcase__arcs">
-          <figure>
-            <NutritionArc consumed={{ calories: 640, proteinGrams: 30, fatGrams: 20, carbohydratesGrams: 80 }} />
-            <figcaption className="nf-caption">Без цели</figcaption>
+      <section className="showcase__wheels" aria-label="Колесо дневника">
+        <Overline>Колесо дневника</Overline>
+        {wheels.map(wheel => (
+          <figure key={wheel.caption} className="showcase__wheel">
+            <DiarySummary consumed={wheel.consumed} goal={wheel.goal} onEditGoal={noop} />
+            <figcaption className="nf-caption">{wheel.caption}</figcaption>
           </figure>
-          <figure>
-            <NutritionArc consumed={dish} goal={goal} />
-            <figcaption className="nf-caption">612 из 2000</figcaption>
-          </figure>
-          <figure>
-            <NutritionArc consumed={{ calories: 2350, proteinGrams: 120, fatGrams: 90, carbohydratesGrams: 260 }} goal={goal} />
-            <figcaption className="nf-caption">Сверх цели</figcaption>
-          </figure>
+        ))}
+      </section>
+
+      <Card label="Строка дневника">
+        <div className="nf-diary-row nf-pressable">
+          <MealNutrientRing nutrition={dish} />
+          <span className="nf-diary-row__text">
+            <span className="nf-diary-row__name">Гречка с курицей</span>
+            <span className="nf-diary-row__weight">350 г</span>
+          </span>
+          <span className="nf-diary-row__calories">612 ккал</span>
         </div>
       </Card>
 

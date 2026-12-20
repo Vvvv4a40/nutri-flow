@@ -5,7 +5,7 @@ import type { ConfirmResult, MealSession } from "../api/meals";
 import { Emitter } from "../ui/emitter";
 import * as captureText from "./captureText";
 import type { Purpose } from "./captureText";
-import { today as currentDay } from "./dates";
+import { parseIsoDate, today as currentDay } from "./dates";
 
 // typed text that has not reached a calculation yet, with the day and the calculation it was meant for
 export type InputDraft = {
@@ -19,10 +19,16 @@ export type InputDraft = {
 
 type PendingCreate = Pick<InputDraft, "text" | "mealDate" | "purpose"> & { key: string };
 
-function usableCreateKey(key: unknown): key is string {
-  return typeof key === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key) &&
-    key !== "00000000-0000-0000-0000-000000000000";
+function savedCreate(draft: InputDraft): PendingCreate | null {
+  const { createKey: key, text, mealDate, purpose } = draft;
+  if (
+    draft.sessionId !== null || typeof key !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key) ||
+    key === "00000000-0000-0000-0000-000000000000"
+  ) {
+    return null;
+  }
+  return { key, text, mealDate, purpose };
 }
 
 export type MealApi = {
@@ -126,6 +132,7 @@ function isDraft(value: unknown): value is InputDraft {
   return (
     typeof draft.text === "string" &&
     typeof draft.mealDate === "string" &&
+    parseIsoDate(draft.mealDate) !== null &&
     (draft.purpose === "Diary" || draft.purpose === "CreateDish") &&
     (draft.sessionId === null || typeof draft.sessionId === "string")
   );
@@ -247,9 +254,7 @@ export class CaptureState extends Emitter {
     if (session === null) {
       this.date = draft.mealDate;
       this.purpose = draft.purpose;
-      if (usableCreateKey(draft.createKey)) {
-        this.pendingCreate = { key: draft.createKey, text: draft.text, mealDate: draft.mealDate, purpose: draft.purpose };
-      }
+      this.pendingCreate = savedCreate(draft);
     }
 
     this.saveStatus = captureText.saved;
@@ -277,6 +282,23 @@ export class CaptureState extends Emitter {
     if (this.text !== text) this.pendingCreate = null;
     this.text = text;
     this.persist();
+  }
+
+  // An empty editor can follow the calendar while the recording is being transcribed.
+  bindTranscript(): (text: string) => void {
+    const { date, purpose } = this;
+    const sessionId = this.session?.id;
+    return text => {
+      this.requireUnblocked();
+      if (this.session?.id === sessionId && this.purpose === purpose) {
+        this.open(date);
+        if (this.date === date) {
+          this.appendTranscript(text);
+          return;
+        }
+      }
+      throw new Error("Запись изменилась. Вернитесь к исходной записи и повторите распознавание.");
+    };
   }
 
   // recognised speech joins the text as it is when the answer comes, not as it was when the recording started: words
@@ -331,7 +353,8 @@ export class CaptureState extends Emitter {
   }
 
   private async createFromDescription(): Promise<MealSession> {
-    const pending = this.matchingCreate() ?? {
+    const retry = this.matchingCreate();
+    const pending = retry ?? {
       key: this.newKey(), text: this.text, mealDate: this.date, purpose: this.purpose,
     };
     this.pendingCreate = pending;
@@ -342,8 +365,9 @@ export class CaptureState extends Emitter {
     try {
       return await this.api.create(pending.text.trim(), pending.mealDate, pending.purpose, pending.key);
     } catch (error) {
-      // a change typed while sending may have dropped the key already
-      if (this.pendingCreate === pending && isDefiniteIdempotentFailure(error)) {
+      // an expired sign-in can reject a retry before the server checks whether the original request succeeded
+      const expiredOnRetry = retry !== null && error instanceof ApiException && error.status === 401;
+      if (this.pendingCreate === pending && !expiredOnRetry && isDefiniteIdempotentFailure(error)) {
         this.pendingCreate = null;
         this.persist();
       }
@@ -539,16 +563,19 @@ export class CaptureState extends Emitter {
       return;
     }
 
-    this.store.writeDraft({
+    const pending = savedCreate(draft);
+    const restored = {
       text: draft.text,
       mealDate: resumable?.mealDate ?? draft.mealDate,
       purpose: resumable !== null ? captureText.purposeOf(resumable) : draft.purpose,
       sessionId: resumable?.id ?? null,
-    });
-    this.pendingCreate = null;
+      ...(pending === null ? {} : { createKey: pending.key }),
+    };
+    this.store.writeDraft(restored);
+    this.pendingCreate = pending;
     this.session = resumable;
-    this.date = resumable?.mealDate ?? draft.mealDate;
-    this.purpose = resumable !== null ? captureText.purposeOf(resumable) : draft.purpose;
+    this.date = restored.mealDate;
+    this.purpose = restored.purpose;
     this.text = draft.text;
     this.store.writeSessionId(resumable?.id ?? null);
     this.pendingDraft = null;

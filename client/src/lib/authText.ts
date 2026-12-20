@@ -16,7 +16,7 @@ export const passwordTooShort = "Пароль должен быть не кор�
 export const inviteMissing = "Введите код приглашения: его пришлёт тот, кто вас пригласил.";
 export const consentMissing = "Чтобы создать аккаунт, согласитесь с политикой конфиденциальности.";
 export const deleteQuestion =
-  "Удалить аккаунт и дневник? Это нельзя отменить. Добавленные продукты останутся в общей базе без вашего имени.";
+  "Удалить аккаунт и дневник? Это нельзя отменить. Добавленные продукты останутся в каталоге без вашего имени.";
 
 // a link from an email opens in the browser, while an app on the home screen keeps its own sign-in (iPhone)
 export const installedAppHint =
