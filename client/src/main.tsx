@@ -12,11 +12,11 @@ import "./theme/app.css";
 const container = document.getElementById("app");
 if (container === null) throw new Error("The page has no #app element.");
 
+// an email token or invitation leaves the address bar and history at once; the screen keeps it in memory
+const startRoute = readStartRoute(location.pathname, location.search, location.hash);
+if (location.pathname !== "/") history.replaceState(null, "", "/");
 const host = createAppHost();
 const session = new AccountSession();
-// the token of an email link leaves the address bar and the history at once; the screen keeps it in memory
-const startRoute = readStartRoute(location.pathname, location.search);
-if (location.pathname !== "/") history.replaceState(null, "", "/");
 void session.start();
 
 // no StrictMode: its doubled effects in development would add and remove browser history entries of the back layers

@@ -9,6 +9,7 @@ import { FormPage } from "../components/FormPage";
 import { BodyText, Caption, Overline, SectionHeader } from "../components/Text";
 import * as adminText from "../lib/adminText";
 import * as nutritionText from "../lib/nutritionText";
+import { registrationLink } from "../lib/registrationLinks";
 import { describeError } from "../ui/describeError";
 import { useRunner } from "../ui/uiContext";
 import { useFocusLater } from "../ui/useFocusLater";
@@ -380,16 +381,20 @@ function InviteCard({ invite, now }: { invite: Invite; now: Date }) {
   const client = useQueryClient();
   const settled = useContext(Settled);
   const state = adminText.inviteState(invite, now);
+  const [copyStatus, setCopyStatus] = useState("");
 
-  const copy = () =>
+  const copy = (format: "link" | "code") =>
     runner.run(async () => {
+      setCopyStatus("");
       try {
-        await navigator.clipboard.writeText(invite.code);
+        await navigator.clipboard.writeText(format === "link" ? registrationLink(location.origin, invite.code) : invite.code);
       } catch {
         await runner.alert("Не удалось скопировать", "Выделите код и скопируйте его вручную.", "Понятно");
         return;
       }
-      runner.announce("Код скопирован");
+      const message = format === "link" ? "Ссылка скопирована. Отправьте её тому, кого приглашаете." : "Код скопирован.";
+      setCopyStatus(message);
+      runner.announce(message);
     });
 
   const disable = () =>
@@ -423,10 +428,14 @@ function InviteCard({ invite, now }: { invite: Invite; now: Date }) {
       </Caption>
       {/* a used, expired or disabled code lets nobody in: nothing to hand over or to stop */}
       {state.active && (
-        <div className="nf-admin-card__actions">
-          <GhostButton text="Скопировать" description={`Скопировать код ${invite.code}`} testId="admin-invite-copy" onClick={copy} />
-          <GhostButton text="Отключить" description={`Отключить код ${invite.code}`} danger testId="admin-invite-disable" onClick={disable} />
-        </div>
+        <>
+          <div className="nf-admin-card__actions">
+            <GhostButton text="Скопировать ссылку" testId="admin-invite-copy-link" onClick={() => copy("link")} />
+            <GhostButton text="Скопировать код" testId="admin-invite-copy" onClick={() => copy("code")} />
+            <GhostButton text="Отключить" description={`Отключить код ${invite.code}`} danger testId="admin-invite-disable" onClick={disable} />
+          </div>
+          {copyStatus !== "" && <Caption>{copyStatus}</Caption>}
+        </>
       )}
     </Card>
   );

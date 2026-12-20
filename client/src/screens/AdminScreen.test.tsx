@@ -162,10 +162,10 @@ describe("AdminScreen", () => {
     expect(requests.find(request => request.path === "/api/admin/products")?.search).toBe("?q=%D1%82%D0%B2%D0%BE%D1%80%D0%BE%D0%B3");
   });
 
-  test("an invite is created with the typed limits, its code is copied and it can be disabled", async () => {
+  test("an active invite can be copied as a code or a private link, and disabling it removes both actions", async () => {
     const invite: Invite = {
       id: 3,
-      code: "K7QX-29PL",
+      code: "K7QX-29PR-MNA7",
       maxUses: 2,
       usedCount: 0,
       expiresAtUtc: "2099-01-01T00:00:00Z",
@@ -181,6 +181,10 @@ describe("AdminScreen", () => {
         invites = [invite];
         return Response.json(invite, { status: 201 });
       },
+      "POST /api/admin/invites/3/disable": () => {
+        invites = [{ ...invite, isDisabled: true }];
+        return new Response(null, { status: 204 });
+      },
     });
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
@@ -195,18 +199,24 @@ describe("AdminScreen", () => {
     fireEvent.change(screen.getByTestId("admin-invite-uses"), { target: { value: "2" } });
     fireEvent.change(screen.getByTestId("admin-invite-note"), { target: { value: "Для Анны" } });
     fireEvent.click(screen.getByTestId("admin-invite-create"));
-    expect((await screen.findByTestId("admin-invite-code")).textContent).toBe("K7QX-29PL");
+    expect((await screen.findByTestId("admin-invite-code")).textContent).toBe(invite.code);
     expect(requests.find(request => request.method === "POST")?.body).toEqual({ maxUses: 2, expiresInDays: 14, note: "Для Анны" });
 
     fireEvent.click(screen.getByTestId("admin-invite-copy"));
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith("K7QX-29PL");
+      expect(writeText).toHaveBeenCalledWith(invite.code);
     });
+
+    fireEvent.click(screen.getByTestId("admin-invite-copy-link"));
+    expect(await within(screen.getByTestId("admin-invite")).findByText("Ссылка скопирована. Отправьте её тому, кого приглашаете.")).not.toBeNull();
+    expect(writeText).toHaveBeenCalledWith(`${location.origin}/register#invite=${invite.code}`);
 
     fireEvent.click(screen.getByTestId("admin-invite-disable"));
     await answerSheet("Отключить");
     await waitFor(() => {
       expect(requests.some(request => request.path === "/api/admin/invites/3/disable")).toBe(true);
+      expect(screen.queryByTestId("admin-invite-copy")).toBeNull();
+      expect(screen.queryByTestId("admin-invite-copy-link")).toBeNull();
     });
   });
 });

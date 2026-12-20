@@ -128,6 +128,74 @@ describe("SignInScreen", () => {
 });
 
 describe("RegisterScreen", () => {
+  test("prefills an invite without using it until the completed form is submitted", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(202, null));
+    vi.stubGlobal("fetch", fetchMock);
+    const navigate = vi.fn<(route: AuthRoute) => void>();
+    render(
+      <UiRoot>
+        <RegisterScreen invite={{ code: "K7QX-29PR-MNA7" }} navigate={navigate} />
+      </UiRoot>,
+    );
+
+    expect(screen.getByTestId<HTMLInputElement>("register-code").value).toBe("K7QX-29PR-MNA7");
+    expect(screen.getByTestId("register-invite-intro").textContent).toContain("уже подставлен");
+    expect(screen.getByTestId<HTMLInputElement>("register-consent").checked).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    type("register-email", "new@example.test");
+    type("register-password", "a long passphrase");
+    type("register-code", "K7QX-29PR-MNA8");
+    fireEvent.click(screen.getByTestId("register-consent"));
+    fireEvent.click(screen.getByTestId("register-submit"));
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith({ kind: "email-sent", email: "new@example.test", resend: "confirmation" });
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/auth/register");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toMatchObject({ inviteCode: "K7QX-29PR-MNA8" });
+  });
+
+  test("a damaged link offers manual entry without filling the code", () => {
+    render(
+      <UiRoot>
+        <RegisterScreen invite={{ code: null }} navigate={vi.fn()} />
+      </UiRoot>,
+    );
+    expect(screen.getByTestId<HTMLInputElement>("register-code").value).toBe("");
+    expect(screen.getByTestId("register-invite-intro").textContent).toContain("Введите код вручную");
+  });
+
+  test("reading the privacy policy does not discard fields or imply consent", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(json(200, {
+      name: "Test Operator", contact: "privacy@example.test", hostingCountry: "Testland",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const navigate = vi.fn<(route: AuthRoute) => void>();
+    render(
+      <UiRoot>
+        <RegisterScreen invite={{ code: "K7QX-29PR-MNA7" }} navigate={navigate} />
+      </UiRoot>,
+    );
+    type("register-email", "new@example.test");
+    type("register-password", "a long passphrase");
+    type("register-code", "K7QX-29PR-MNA8");
+
+    fireEvent.click(screen.getByTestId("register-privacy"));
+    await screen.findByTestId("privacy-country");
+    expect(screen.queryByTestId("register-password")).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/auth/operator"]);
+
+    fireEvent.click(screen.getByTestId("privacy-back"));
+    await screen.findByTestId("auth-register-screen");
+    expect(screen.getByTestId<HTMLInputElement>("register-email").value).toBe("new@example.test");
+    expect(screen.getByTestId<HTMLInputElement>("register-password").value).toBe("a long passphrase");
+    expect(screen.getByTestId<HTMLInputElement>("register-code").value).toBe("K7QX-29PR-MNA8");
+    expect(screen.getByTestId<HTMLInputElement>("register-consent").checked).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   test("checks every field and the consent before sending", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
@@ -244,7 +312,7 @@ describe("PrivacyScreen", () => {
   test("names the operator, the contact and the country from the server settings", async () => {
     render(
       <UiRoot>
-        <PrivacyScreen back={{ kind: "register" }} navigate={vi.fn()} loadOperator={() => Promise.resolve(operator)} />
+        <PrivacyScreen onBack={vi.fn()} loadOperator={() => Promise.resolve(operator)} />
       </UiRoot>,
     );
 
@@ -259,7 +327,7 @@ describe("PrivacyScreen", () => {
   test("says so when the operator cannot be loaded and still shows the policy", async () => {
     render(
       <UiRoot>
-        <PrivacyScreen back={{ kind: "register" }} navigate={vi.fn()} loadOperator={() => Promise.reject(new Error("offline"))} />
+        <PrivacyScreen onBack={vi.fn()} loadOperator={() => Promise.reject(new Error("offline"))} />
       </UiRoot>,
     );
 
@@ -270,10 +338,10 @@ describe("PrivacyScreen", () => {
   });
 
   test("goes back to where it was opened from", async () => {
-    const navigate = vi.fn();
+    const onBack = vi.fn();
     render(
       <UiRoot>
-        <PrivacyScreen back={{ kind: "register" }} navigate={navigate} loadOperator={() => Promise.resolve(operator)} />
+        <PrivacyScreen onBack={onBack} loadOperator={() => Promise.resolve(operator)} />
       </UiRoot>,
     );
     await screen.findByTestId("privacy-country");
@@ -281,7 +349,7 @@ describe("PrivacyScreen", () => {
     fireEvent.click(screen.getByTestId("privacy-back"));
 
     await waitFor(() => {
-      expect(navigate).toHaveBeenCalledWith({ kind: "register" });
+      expect(onBack).toHaveBeenCalledOnce();
     });
   });
 });

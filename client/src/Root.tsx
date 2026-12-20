@@ -8,6 +8,7 @@ import { Notice } from "./components/Containers";
 import { accountChangeKey, needsReload, type AccountSession } from "./lib/accountSession";
 import { serialWrites } from "./lib/serialWrites";
 import * as authText from "./lib/authText";
+import { readRegistrationInvite, registrationPath } from "./lib/registrationLinks";
 import type { AppHost } from "./platform/host";
 import {
   ConfirmEmailScreen,
@@ -24,9 +25,10 @@ import { describeError } from "./ui/describeError";
 import { useEmitter } from "./ui/uiContext";
 
 // the screen an address opened: a link from an email, or a page linked from outside
-export function readStartRoute(pathname: string, search: string): AuthRoute | null {
+export function readStartRoute(pathname: string, search: string, hash = ""): AuthRoute | null {
   const link = authText.readLink(pathname, search);
   if (link !== null) return link;
+  if (pathname === registrationPath) return { kind: "register", invite: readRegistrationInvite(hash) };
   if (pathname === "/forgot-password") return { kind: "forgot" };
   if (pathname === "/privacy") return { kind: "privacy", back: { kind: "sign-in" } };
   return null;
@@ -112,13 +114,17 @@ export function Root({ host, session, startRoute }: { host: AppHost; session: Ac
 
   switch (route?.kind) {
     case "register":
-      return <RegisterScreen navigate={navigate} />;
+      return <RegisterScreen invite={route.invite} navigate={navigate} />;
     case "forgot":
       return <ForgotPasswordScreen navigate={navigate} />;
     case "email-sent":
       return <EmailSentScreen email={route.email} resend={route.resend} navigate={navigate} />;
     case "privacy":
-      return <PrivacyScreen back={route.back} navigate={navigate} />;
+      return (
+        <PrivacyScreen onBack={() => {
+          navigate(route.back);
+        }} />
+      );
     default:
       return <SignInScreen session={session} navigate={navigate} />;
   }

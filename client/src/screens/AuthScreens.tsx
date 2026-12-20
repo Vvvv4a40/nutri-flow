@@ -6,12 +6,13 @@ import { Field, SwitchRow } from "../components/Fields";
 import { BodyText, Caption } from "../components/Text";
 import type { AccountSession } from "../lib/accountSession";
 import * as authText from "../lib/authText";
+import type { RegistrationInvite } from "../lib/registrationLinks";
 import { isStandalone } from "../platform/installPrompt";
 import { useRunner } from "../ui/uiContext";
 
 export type AuthRoute =
   | { kind: "sign-in" }
-  | { kind: "register" }
+  | { kind: "register"; invite?: RegistrationInvite | undefined }
   | { kind: "email-sent"; email: string; resend: "confirmation" | "reset" }
   | { kind: "forgot" }
   | { kind: "privacy"; back: AuthRoute }
@@ -172,11 +173,12 @@ export function SignInScreen({ session, navigate }: { session: AccountSession; n
   );
 }
 
-export function RegisterScreen({ navigate }: { navigate: Navigate }) {
+export function RegisterScreen({ invite, navigate }: { invite?: RegistrationInvite | undefined; navigate: Navigate }) {
   const runner = useRunner();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(invite?.code ?? "");
+  const [readingPrivacy, setReadingPrivacy] = useState(false);
   const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<Record<"email" | "password" | "code" | "consent", string | null>>({
     email: null,
@@ -239,9 +241,24 @@ export function RegisterScreen({ navigate }: { navigate: Navigate }) {
     setErrors(current => ({ ...current, [name]: null }));
   };
 
+  // keep this component mounted so reading the policy does not discard the fields or save them outside the form
+  if (readingPrivacy) {
+    return (
+      <PrivacyScreen onBack={() => {
+        setReadingPrivacy(false);
+      }} />
+    );
+  }
+
+  const intro = invite?.code === null
+    ? "Не удалось прочитать код из ссылки. Введите код вручную или попросите новую ссылку."
+    : invite !== undefined && code === invite.code
+      ? "Код из приглашения уже подставлен. Укажите почту и пароль."
+      : "Регистрация по приглашению: код пришлёт тот, кто вас пригласил.";
+
   return (
     <AuthPage title="Создать аккаунт" testId="auth-register-screen">
-      <BodyText muted>Регистрация по приглашению: код пришлёт тот, кто вас пригласил.</BodyText>
+      <BodyText muted testId="register-invite-intro">{intro}</BodyText>
       <Card className="nf-auth__fields">
         <Field
           ref={emailField}
@@ -277,7 +294,7 @@ export function RegisterScreen({ navigate }: { navigate: Navigate }) {
           ref={codeField}
           label="Код приглашения"
           plain
-          placeholder="ABCD-EFGH-JKLM"
+          placeholder="ABCD-EFGH-JKMN"
           value={code}
           error={errors.code}
           enterKeyHint="done"
@@ -303,7 +320,7 @@ export function RegisterScreen({ navigate }: { navigate: Navigate }) {
           className="nf-link"
           testId="register-privacy"
           onClick={() => {
-            navigate({ kind: "privacy", back: { kind: "register" } });
+            setReadingPrivacy(true);
           }}
         />
       </Card>
@@ -582,12 +599,10 @@ export function ConfirmEmailScreen({ link, navigate }: { link: authText.AuthLink
 }
 
 export function PrivacyScreen({
-  back,
-  navigate,
+  onBack,
   loadOperator = accountApi.getOperator,
 }: {
-  back: AuthRoute;
-  navigate: Navigate;
+  onBack: () => void;
   loadOperator?: (signal: AbortSignal) => Promise<accountApi.OperatorInfo>;
 }) {
   const [operator, setOperator] = useState<accountApi.OperatorInfo | "failed" | null>(null);
@@ -646,14 +661,7 @@ export function PrivacyScreen({
         <BodyText>«Настройки» → «Удалить аккаунт» удаляет аккаунт, дневник, блюда, личные продукты и фото.</BodyText>
       </Card>
       <div className="nf-welcome__actions">
-        <ActionButton
-          text="Назад"
-          secondary
-          testId="privacy-back"
-          onClick={() => {
-            navigate(back);
-          }}
-        />
+        <ActionButton text="Назад" secondary testId="privacy-back" onClick={onBack} />
       </div>
     </AuthPage>
   );
