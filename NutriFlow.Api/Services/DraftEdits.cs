@@ -12,9 +12,9 @@ public static class DraftEdits
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(grams);
         DishDraft dish = draft.Dishes[dishIndex];
         DishDraft changed;
-        if (dish.Ingredients is [{ } only])
+        if (dish.Ingredients is [{ } only] && IsWholeFood(dish, only))
         {
-            // a food eaten on its own: its weight, the dish and the portion are the same number
+            // A plain food eaten whole has only one weight to correct. A batch can have one ingredient too.
             IngredientDraft ingredient = new(only.ProductName, grams, DataQuality.Exact);
             changed = new DishDraft(dish.Name, [ingredient], grams, DataQuality.Exact, [new PortionDraft(grams)]);
         }
@@ -31,6 +31,24 @@ public static class DraftEdits
         return new MealDraft(draft.Dishes.Select((item, index) => index == dishIndex ? changed : item).ToArray(), draft.ClarificationQuestions);
     }
 
+    private static bool IsWholeFood(DishDraft dish, IngredientDraft ingredient)
+    {
+        if (ingredient.RemovedWeightInGrams != 0m || ingredient.RemovedWeightQuality != DataQuality.Exact ||
+            (ingredient.WeightInGrams is { } raw && dish.FinalWeightInGrams is { } final && raw != final))
+        {
+            return false;
+        }
+
+        decimal? wholeWeight = dish.FinalWeightInGrams ?? ingredient.WeightInGrams;
+        return dish.Portions switch
+        {
+            [] => true,
+            [{ FractionOfDish: 1m }] => true,
+            [{ WeightInGrams: { } portionWeight }] => wholeWeight is null || portionWeight == wholeWeight,
+            _ => false
+        };
+    }
+
     public static MealDraft Remove(MealDraft draft, int dishIndex)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -38,8 +56,14 @@ public static class DraftEdits
     }
 
     // the note joins the messages, so the next parse of all messages keeps the change
-    public static string DescribeWeight(MealDraft draft, int dishIndex, decimal grams) =>
-        $"Исправлено вручную: «{draft.Dishes[dishIndex].Name}» — {grams.ToString("G29", CultureInfo.InvariantCulture)} г.";
+    public static string DescribeWeight(MealDraft draft, int dishIndex, decimal grams)
+    {
+        DishDraft dish = draft.Dishes[dishIndex];
+        string weight = grams.ToString("G29", CultureInfo.InvariantCulture);
+        return dish.Ingredients is [{ } only] && IsWholeFood(dish, only)
+            ? $"Исправлено вручную: «{dish.Name}» — {weight} г."
+            : $"Исправлено вручную: съеденная порция «{dish.Name}» — {weight} г. Состав и готовый вес не изменились.";
+    }
 
     public static string DescribeRemoval(MealDraft draft, int dishIndex) =>
         $"Исправлено вручную: «{draft.Dishes[dishIndex].Name}» не ели, убрать.";

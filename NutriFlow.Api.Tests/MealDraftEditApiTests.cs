@@ -56,6 +56,46 @@ public sealed class MealDraftEditApiTests
     }
 
     [Fact]
+    public async Task SetWeight_SingleIngredientBatchUpdatesOnlyThePortionAndConfirmsItsNutrition()
+    {
+        MealDraft draft = new(
+            [new DishDraft("Запечённая курица", [new IngredientDraft("Курица", 300m, DataQuality.Exact, 50m, DataQuality.Exact)],
+                125m, DataQuality.Exact, [PortionDraft.FromFraction(0.5m)])], []);
+        StubParser parser = new(draft);
+        await using TestApiFactory factory = new(seedDemoData: false, parser: parser);
+        using HttpClient client = await factory.CreateSignedInClientAsync();
+        await AddProductAsync(factory, client, "Курица");
+        MealSessionResponse before = await CreateSessionAsync(factory, client);
+        AssertNutrition(Assert.Single(Assert.Single(before.Dishes).Portions).Nutrition!, 125m, 12.5m, 5m, 7.5m);
+
+        using HttpResponseMessage response = await SetWeightAsync(client, before, 0, new { weightInGrams = 100m });
+
+        await ApiTestAssertions.AssertStatusAsync(factory, response, HttpStatusCode.OK);
+        MealSessionResponse after = await ReadAsync<MealSessionResponse>(response);
+        DishPreviewResponse dish = Assert.Single(after.Dishes);
+        IngredientPreviewResponse ingredient = Assert.Single(dish.Ingredients);
+        PortionPreviewResponse portion = Assert.Single(dish.Portions);
+        Assert.Equal(300m, ingredient.WeightInGrams);
+        Assert.Equal(50m, ingredient.RemovedWeightInGrams);
+        Assert.Equal(250m, ingredient.IncludedWeightInGrams);
+        Assert.Equal(125m, dish.FinalWeightInGrams);
+        Assert.Equal(100m, portion.WeightInGrams);
+        AssertNutrition(dish.TotalNutrition!, 250m, 25m, 10m, 15m);
+        AssertNutrition(portion.Nutrition!, 200m, 20m, 8m, 12m);
+        Assert.NotEqual(before.PreviewToken, after.PreviewToken);
+
+        using HttpResponseMessage confirmation = await client.PostAsJsonAsync($"/api/meal-sessions/{after.Id}/confirm",
+            new ConfirmMealSessionRequest(after.PreviewToken));
+        await ApiTestAssertions.AssertStatusAsync(factory, confirmation, HttpStatusCode.OK);
+        ConfirmMealSessionResponse confirmed = await ReadAsync<ConfirmMealSessionResponse>(confirmation);
+        MealEntryResponse entry = Assert.Single(confirmed.Entries);
+        Assert.Equal("Confirmed", confirmed.Outcome);
+        Assert.Equal(100m, entry.WeightInGrams);
+        AssertNutrition(entry.Nutrition, 200m, 20m, 8m, 12m);
+        Assert.Equal(1, parser.CallCount);
+    }
+
+    [Fact]
     public async Task SetWeight_MultiIngredientPortionAboveFinalWeightReturnsValidationDetail()
     {
         MealDraft draft = new(
