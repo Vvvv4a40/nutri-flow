@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Account } from "./api/account";
 import * as accountApi from "./api/account";
 import { refreshSavedDishes } from "./api/catalog";
@@ -81,7 +81,8 @@ export function App({
   const [voice] = useState(() => new VoiceCapture(capture));
   useEmitter(capture);
   const title = useRef<HTMLHeadingElement>(null);
-  // the screen that had the focus is gone; the title takes it, then the announcement is read
+  // a section change moves focus from the old controls (or the bottom navigation) into the new view
+  const pendingTitleFocus = useRef(false);
   const pendingAnnouncement = useRef<string | null>(null);
 
   // the saved input is read at start, so other sections can point to text waiting for a decision
@@ -89,29 +90,30 @@ export function App({
     void capture.load();
   }, [capture]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const announcement = pendingAnnouncement.current;
-    if (announcement === null) return;
+    if (!pendingTitleFocus.current && announcement === null) return;
+    pendingTitleFocus.current = false;
     pendingAnnouncement.current = null;
-    title.current?.focus();
-    runner.announce(announcement);
+    title.current?.focus({ preventScroll: true });
+    if (announcement !== null) runner.announce(announcement);
   });
 
-  const select = (next: ShellTab) => {
+  const select = (next: ShellTab, focus: "heading" | "review" | "after-save" = "heading") => {
+    pendingTitleFocus.current = focus === "heading" && next !== tab;
     setTab(next);
     try {
       sessionStorage.setItem(tabKey, next);
     } catch {
       // only the return to this section after a new sign-in is lost
     }
-    setFocusReview(false);
+    setFocusReview(focus === "review");
     // every section starts at its top, as on the phone
     scrollTo(0, 0);
   };
 
   const openStarted = () => {
-    select("input");
-    setFocusReview(true);
+    select("input", "review");
   };
 
   // the diary with the new entry or the dishes with the new dish are already on screen,
@@ -120,7 +122,7 @@ export function App({
     const dish = result.savedDish ?? null;
     if (dish !== null) {
       await refreshSavedDishes(client);
-      select("dishes");
+      select("dishes", "after-save");
       await announceSaved(`Блюдо «${dish.name}» сохранено`);
       return;
     }
@@ -132,7 +134,7 @@ export function App({
     // with «Повторить», not a failure of the written entry
     await client.query({ ...dailyProgressQuery(day), networkMode: "always", retry: false }).catch(() => undefined);
     setDate(day);
-    select("diary");
+    select("diary", "after-save");
     await announceSaved("Запись добавлена в дневник");
   };
 
@@ -140,7 +142,7 @@ export function App({
     if (capture.draftProblem !== null) {
       await runner.alert("Сохранено", `${message}. ${capture.draftProblem}`, "Готово");
       // the confirmation button that had the focus is gone with the input screen
-      title.current?.focus();
+      title.current?.focus({ preventScroll: true });
       return;
     }
 

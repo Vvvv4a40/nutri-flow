@@ -889,9 +889,14 @@
     overflow-wrap: anywhere;
 }
 
-/* takes the focus only from code, after the welcome screen is gone */
+/* the title takes focus from code after navigation; keep the keyboard focus visible */
 .nf-shell__title:focus {
     outline: none;
+}
+
+.nf-shell__title:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
 }
 
 .nf-shell__avatar {
